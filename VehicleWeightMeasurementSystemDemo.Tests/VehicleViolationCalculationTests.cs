@@ -89,16 +89,17 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         [Fact]
         public void Evaluate_WeightViolationUsesCalibratedWeight_NotRawWeight()
         {
-            // 23,331 raw × 1.5 = 34,996 kg. 5 axles -> class 12, limit 32,000.
-            // Before the fix the assessment used 23,331 and stored no 2020 code.
-            var vehicle = new VehicleDto { AxleCount = 5, TotalWeight = 23331, Speed = 70 };
+            // 24,000 raw × 1.5 = 36,000 kg. 5 axles -> class 12, limit 32,000,
+            // 110% threshold = 35,200. Before the fix the assessment used 24,000 and
+            // stored no 2020 code.
+            var vehicle = new VehicleDto { AxleCount = 5, TotalWeight = 24000, Speed = 70 };
             var service = new VehicleComplianceService(Config());
 
             var assessment = VehicleViolationEvaluator.Evaluate(vehicle, Config(), service, 1.5m, plateRead: true);
 
             Assert.Equal(12, vehicle.VehicleClass);
             Assert.Equal(32000d, vehicle.MaxAllowedWeightForClass);
-            Assert.Equal(2996d, vehicle.TotalOverWeight);
+            Assert.Equal(4000d, vehicle.TotalOverWeight);
             Assert.Equal("2020", vehicle.CrimeCodes);
             Assert.Equal(new long[] { 2020 }, assessment.CrimeCodes);
             Assert.False(vehicle.Allowed ?? false);
@@ -170,9 +171,14 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         {
             var service = new VehicleComplianceService(Config());
 
+            // سرعت و وزن سبک: دقیقاً روی آستانه مجاز است؛ فقط بیشتر از آن تخلف است.
             Assert.Empty(service.Assess(1, speedKmh: 110, totalWeightKg: 2200).CrimeCodes);
             Assert.Single(service.Assess(1, speedKmh: 110.1, totalWeightKg: 2200).CrimeCodes);
             Assert.Single(service.Assess(1, speedKmh: 110, totalWeightKg: 2200.1).CrimeCodes);
+
+            // وزن سنگین: دقیقاً ۱۱۰٪ مجاز و بیشتر از آن تخلف است.
+            Assert.Empty(service.Assess(4, speedKmh: 80, totalWeightKg: 11000).CrimeCodes);
+            Assert.Single(service.Assess(4, speedKmh: 80, totalWeightKg: 11000.1).CrimeCodes);
         }
 
         [Fact]
@@ -194,7 +200,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             var service = new VehicleComplianceService(settings);
 
             Assert.Throws<InvalidOperationException>(
-                () => service.Assess(1, speedKmh: 80, totalWeightKg: 3000));
+                () => service.Assess(4, speedKmh: 80, totalWeightKg: 12000));
         }
 
         [Fact]
@@ -227,7 +233,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             Assert.Equal(100, settings.HeavyVehicleSpeedViolationThresholdKmh);
 
             var service = new VehicleComplianceService(settings);
-            var codes = service.Assess(1, speedKmh: 120, totalWeightKg: 3000).CrimeCodes;
+            var codes = service.Assess(4, speedKmh: 120, totalWeightKg: 12000).CrimeCodes;
             Assert.Equal("2056,2020", VehicleComplianceService.FormatCrimeCodes(codes));
         }
 

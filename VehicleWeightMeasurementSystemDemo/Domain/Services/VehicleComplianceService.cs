@@ -25,7 +25,11 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
         /// <summary>آیا سرعت از آستانهٔ مجاز کلاس تجاوز کرده است؟</summary>
         public bool SpeedViolation { get; init; }
 
-        /// <summary>آیا وزن از حد مجاز کلاس تجاوز کرده است؟</summary>
+        /// <summary>
+        /// آیا وزن طبق قاعدهٔ تخلف وزن است؟ برای خودروی سنگین: بیش از ۱۱۰٪ وزن مجاز؛
+        /// برای اتوبوس: علاوه بر آن، بیش از ۲۰٬۰۰۰ کیلوگرم. خودروی سبک و سایر کلاس‌ها
+        /// به‌محض عبور از وزن مجاز کلاس، تخلف وزن می‌گیرند.
+        /// </summary>
         public bool WeightViolation { get; init; }
 
         /// <summary>کدهای تخلفِ اعمال‌شده (۲۰۵۶ = سرعت، ۲۰۲۰ = وزن) — خالی در صورت عدم تخلف.</summary>
@@ -68,6 +72,21 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
 
         /// <summary>کلاس‌های ۴ تا ۱۴ خودرو سنگین محسوب می‌شوند.</summary>
         public const int HeavyVehicleClassMin = 4;
+
+        /// <summary>بالاترین کلاس معتبر در جدول ۱۴گانه؛ کلاس خارج از این بازه تخلف وزن ندارد.</summary>
+        public const int HeavyVehicleClassMax = 14;
+
+        /// <summary>کلاس ۵ = اتوبوس ۲ محور.</summary>
+        public const int BusTwoAxleClass = 5;
+
+        /// <summary>کلاس ۶ = اتوبوس ۳ محور.</summary>
+        public const int BusThreeAxleClass = 6;
+
+        /// <summary>حداقل وزن ناخالص اتوبوس برای ثبت تخلف وزن (kg)؛ آستانهٔ ۲۰٬۰۰۰ سخت‌گیرانه است.</summary>
+        public const decimal BusMinimumGrossWeightKg = 20_000m;
+
+        /// <summary>آستانهٔ تخلف وزن: باید بیش از ۱۱۰٪ وزن مجاز کلاس باشد (خود ۱۱۰٪ تخلف نیست).</summary>
+        public const decimal WeightViolationFactor = 1.10m;
 
         private VehicleClassificationSettings _settings;
 
@@ -113,6 +132,29 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
                 : _settings.HeavyVehicleSpeedViolationThresholdKmh;
         }
 
+        /// <summary>
+        /// قاعدهٔ تخلف وزن:
+        /// خودروی سنگین (کلاس ۴ تا ۱۴) با عبور از ۱۱۰٪ وزن مجاز؛
+        /// اتوبوس (کلاس ۵ و ۶) علاوه بر آن باید از ۲۰٬۰۰۰ کیلوگرم سنگین‌تر باشد؛
+        /// خودروی سبک (کلاس ۱ تا ۳) و سایر کلاس‌ها با عبور از وزن مجاز کلاس.
+        /// </summary>
+        private static bool IsWeightViolation(int vehicleClass, double weightKg, double standardWeightKg)
+        {
+            var measuredGrossWeight = (decimal)weightKg;
+            var standardWeight = (decimal)standardWeightKg;
+
+            if (vehicleClass < HeavyVehicleClassMin || vehicleClass > HeavyVehicleClassMax)
+                return measuredGrossWeight > standardWeight;
+
+            if (measuredGrossWeight <= standardWeight * WeightViolationFactor)
+                return false;
+
+            if (vehicleClass is BusTwoAxleClass or BusThreeAxleClass)
+                return measuredGrossWeight > BusMinimumGrossWeightKg;
+
+            return true;
+        }
+
         /// <inheritdoc />
         public VehicleViolationAssessment Assess(int? vehicleClass, double? speedKmh, double? totalWeightKg)
         {
@@ -124,7 +166,7 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
             var maxSpeed = GetMaxAllowedSpeedForClass(cls);
             var totalOverWeight = Math.Max(0, weight - maxWeight);
             var speedViolation = speed > maxSpeed;
-            var weightViolation = totalOverWeight > 0;
+            var weightViolation = IsWeightViolation(cls, weight, maxWeight);
 
             var crimes = new List<long>(2);
             if (speedViolation)

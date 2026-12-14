@@ -151,17 +151,17 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Fact]
-        public void Assess_WeightViolation_ReturnsWeightCrimeCode()
+        public void Assess_HeavyVehicleAbove110Percent_ReturnsWeightCrimeCode()
         {
             var service = new VehicleComplianceService(CreateSettings());
 
-            // وزن ۳۰۰۰ > حد ۲۲۰۰ کلاس ۱ → فقط کد تخلف وزن
-            var result = service.Assess(1, speedKmh: 80, totalWeightKg: 3000);
+            // کلاس ۴: حد ۱۰٬۰۰۰؛ ۱۱۰٪ = ۱۱٬۰۰۰ → وزن ۱۱٬۰۰۱ تخلف وزن است
+            var result = service.Assess(4, speedKmh: 80, totalWeightKg: 11001);
 
             Assert.False(result.IsCompliant);
             Assert.False(result.SpeedViolation);
             Assert.True(result.WeightViolation);
-            Assert.Equal(800, result.TotalOverWeight); // 3000 - 2200
+            Assert.Equal(1001, result.TotalOverWeight); // 11001 - 10000
             Assert.Equal(new long[] { 2020 }, result.CrimeCodes);
         }
 
@@ -170,8 +170,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         {
             var service = new VehicleComplianceService(CreateSettings());
 
-            // سرعت ۱۲۰ > ۱۱۰ و وزن ۳۰۰۰ > ۲۲۰۰ (کلاس ۱) → هر دو کد
-            var result = service.Assess(1, speedKmh: 120, totalWeightKg: 3000);
+            // سرعت ۱۲۰ > ۱۰۰ و وزن ۱۲٬۰۰۰ > ۱۱٬۰۰۰ (کلاس ۴) → هر دو کد
+            var result = service.Assess(4, speedKmh: 120, totalWeightKg: 12000);
 
             Assert.False(result.IsCompliant);
             Assert.True(result.SpeedViolation);
@@ -199,7 +199,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             var service = new VehicleComplianceService(
                 CreateSettings(speedCrime: 9999, weightCrime: 8888));
 
-            var result = service.Assess(1, speedKmh: 120, totalWeightKg: 3000);
+            // کلاس ۴ (سنگین): سرعت ۱۲۰ و وزن ۱۲٬۰۰۰ هر دو تخلف‌اند
+            var result = service.Assess(4, speedKmh: 120, totalWeightKg: 12000);
 
             Assert.Equal(new long[] { 9999, 8888 }, result.CrimeCodes);
         }

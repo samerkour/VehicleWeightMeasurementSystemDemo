@@ -41,6 +41,12 @@
       VehicleClassification:CrimeCodeWeightViolation     = 2020
       VehicleClassification:MaxAllowedWeightByClass      = table below
 
+   Weight violation rule (kept in sync with VehicleComplianceService):
+     - Light classes 1-3 and other classes: TotalWeight > MaxAllowedWeightForClass.
+     - Heavy classes 4-14: TotalWeight > MaxAllowedWeightForClass * 1.10
+       (exactly 110% is NOT a violation).
+     - Buses (classes 5-6): additionally TotalWeight > 20,000 kg.
+
  NOTES
    - Rows with TotalWeight = 0/NULL are placeholders without a weight
      measurement and are intentionally skipped.
@@ -78,6 +84,14 @@ DECLARE @SpeedCrime  BIGINT = 2056;
 DECLARE @WeightCrime BIGINT = 2020;
 
 DECLARE @FallbackWeight FLOAT = 44000;  -- WeightViolationThresholdKg
+
+/* weight violation rule: heavy > 110%, buses also > 20,000 kg */
+DECLARE @HeavyClassMin INT = 4;
+DECLARE @HeavyClassMax INT = 14;
+DECLARE @BusClassMin   INT = 5;
+DECLARE @BusClassMax   INT = 6;
+DECLARE @WeightFactor  DECIMAL(9, 2) = 1.10;
+DECLARE @BusMinWeight  DECIMAL(18, 2) = 20000;
 
 DECLARE @ClassLimit TABLE
 (
@@ -161,7 +175,23 @@ Evaluated AS
              ELSE 0
         END AS NewOverWeight,
         CASE WHEN ISNULL(l.Speed, 0) > l.NewMaxSpeed THEN 1 ELSE 0 END AS NewSpeedViolation,
-        CASE WHEN l.TotalWeight > l.NewMaxWeight THEN 1 ELSE 0 END       AS NewWeightViolation
+        CASE
+            WHEN l.NewClass BETWEEN @HeavyClassMin AND @HeavyClassMax THEN
+                CASE
+                    WHEN CAST(l.TotalWeight AS DECIMAL(18, 2))
+                         > CAST(l.NewMaxWeight AS DECIMAL(18, 2)) * @WeightFactor
+                     AND (
+                            l.NewClass NOT BETWEEN @BusClassMin AND @BusClassMax
+                            OR l.TotalWeight > @BusMinWeight
+                         )
+                        THEN 1
+                    ELSE 0
+                END
+            WHEN CAST(l.TotalWeight AS DECIMAL(18, 2))
+                 > CAST(l.NewMaxWeight AS DECIMAL(18, 2))
+                THEN 1
+            ELSE 0
+        END AS NewWeightViolation
     FROM Limited l
 )
 SELECT
@@ -179,6 +209,8 @@ SELECT
     e.PlateReadStatus,
     e.TotalWeight,
     e.Speed,
+    e.NewSpeedViolation,
+    e.NewWeightViolation,
     CASE
         WHEN e.NewSpeedViolation = 1 AND e.NewWeightViolation = 1
             THEN CONCAT(@SpeedCrime, ',', @WeightCrime)
@@ -281,23 +313,24 @@ BEGIN
 
     /* Post-update sanity check. All counters should be 0. */
     SELECT
-        SUM(CASE WHEN TotalWeight > MaxAllowedWeightForClass
-                       AND ISNULL(CrimeCodes, '') NOT LIKE '%2020%' THEN 1 ELSE 0 END)
+        SUM(CASE WHEN e.NewWeightViolation = 1
+                       AND ISNULL(v.CrimeCodes, '') NOT LIKE '%2020%' THEN 1 ELSE 0 END)
             AS RemainingMissingWeightCode,
-        SUM(CASE WHEN TotalWeight <= MaxAllowedWeightForClass
-                       AND ISNULL(CrimeCodes, '') LIKE '%2020%' THEN 1 ELSE 0 END)
+        SUM(CASE WHEN e.NewWeightViolation = 0
+                       AND ISNULL(v.CrimeCodes, '') LIKE '%2020%' THEN 1 ELSE 0 END)
             AS RemainingUnexpectedWeightCode,
-        SUM(CASE WHEN ISNULL(PlateReadStatus, 0) = 1
-                       AND IsNull(CrimeCodes, '') = ''
-                       AND ISNULL(CAST(Allowed AS INT), 0) = 0 THEN 1 ELSE 0 END)
+        SUM(CASE WHEN ISNULL(v.PlateReadStatus, 0) = 1
+                       AND IsNull(v.CrimeCodes, '') = ''
+                       AND ISNULL(CAST(v.Allowed AS INT), 0) = 0 THEN 1 ELSE 0 END)
             AS RemainingWronglyDisallowed,
-        SUM(CASE WHEN ISNULL(CrimeCodes, '') <> ''
-                       AND ISNULL(CAST(Allowed AS INT), 0) = 1 THEN 1 ELSE 0 END)
+        SUM(CASE WHEN ISNULL(v.CrimeCodes, '') <> ''
+                       AND ISNULL(CAST(v.Allowed AS INT), 0) = 1 THEN 1 ELSE 0 END)
             AS RemainingAllowedWithCrime
-    FROM dbo.Vehicles WITH (NOLOCK)
-    WHERE Id BETWEEN @FromId AND @ToId
-      AND TotalWeight IS NOT NULL
-      AND TotalWeight > 0;
+    FROM dbo.Vehicles v WITH (NOLOCK)
+    INNER JOIN #Evaluation e ON e.Id = v.Id
+    WHERE v.Id BETWEEN @FromId AND @ToId
+      AND v.TotalWeight IS NOT NULL
+      AND v.TotalWeight > 0;
 END
 ELSE
 BEGIN

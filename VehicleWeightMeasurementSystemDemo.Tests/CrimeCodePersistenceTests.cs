@@ -31,11 +31,11 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Timestamp = new DateTime(2026, 10, 24, 12, 0, 0),
                 AxleCount = 5,
                 Speed = 70,
-                TotalWeight = 23331,
+                TotalWeight = 24000,
                 VehicleClass = 12,
                 MaxAllowedWeightForClass = 32000,
                 MaxAllowedSpeedForClass = 100,
-                TotalOverWeight = 2996,
+                TotalOverWeight = 4000,
                 CrimeCodes = "2020",
                 PlateNumber = "۱۲ ایران ۳۴۵ ب ۶۷"
             };
@@ -51,8 +51,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             var saved = await context.Vehicles.SingleAsync();
 
             Assert.Equal("2020", saved.CrimeCodes);
-            Assert.Equal(34996d, saved.TotalWeight);
-            Assert.Equal(2996d, saved.TotalOverWeight);
+            Assert.Equal(36000d, saved.TotalWeight);
+            Assert.Equal(4000d, saved.TotalOverWeight);
             Assert.Equal(12, saved.VehicleClass);
             Assert.Equal(32000d, saved.MaxAllowedWeightForClass);
         }
