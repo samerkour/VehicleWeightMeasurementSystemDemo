@@ -51,7 +51,6 @@
         els.statTotal = document.getElementById('statTotal');
         els.statSpeed = document.getElementById('statSpeed');
         els.statWeight = document.getElementById('statWeight');
-        els.statBoth = document.getElementById('statBoth');
         els.dbChip = document.getElementById('dbChip');
         els.dbChipText = document.getElementById('dbChipText');
         els.cameraChip = document.getElementById('cameraChip');
@@ -207,7 +206,6 @@
     function matchesFilters(row) {
         if (state.violation === 'speed' && !row.speedViolation) return false;
         if (state.violation === 'weight' && !row.weightViolation) return false;
-        if (state.violation === 'both' && !(row.speedViolation && row.weightViolation)) return false;
         if (state.violation === 'none' && (row.speedViolation || row.weightViolation)) return false;
 
         if (state.search) {
@@ -354,18 +352,15 @@
     function updateStats() {
         let speed = 0;
         let weight = 0;
-        let both = 0;
 
         state.rows.forEach(function (row) {
             if (row.speedViolation) speed++;
             if (row.weightViolation) weight++;
-            if (row.speedViolation && row.weightViolation) both++;
         });
 
         setText(els.statTotal, formatInt(state.rows.size));
         setText(els.statSpeed, formatInt(speed));
         setText(els.statWeight, formatInt(weight));
-        setText(els.statBoth, formatInt(both));
     }
 
     function updateSortIndicators() {

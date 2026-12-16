@@ -82,10 +82,6 @@
             <span id="statWeight">۰</span>
             <label>تخلف وزن</label>
         </div>
-        <div class="stat stat-both">
-            <span id="statBoth">۰</span>
-            <label>هر دو تخلف</label>
-        </div>
     </section>
 
     <div class="dashboard-grid">
@@ -104,7 +100,6 @@
                         <option value="all">همه رکوردها</option>
                         <option value="speed">تخلف سرعت</option>
                         <option value="weight">تخلف وزن</option>
-                        <option value="both">هر دو تخلف</option>
                         <option value="none">بدون تخلف</option>
                     </select>
                 </div>
@@ -151,7 +146,6 @@
                     <span class="legend-title">راهنمای رنگ‌ها:</span>
                     <span class="legend-item"><i class="swatch swatch-speed"></i> تخلف سرعت (@Model.ViolationCodes.CrimeCodeSpeedViolation)</span>
                     <span class="legend-item"><i class="swatch swatch-weight"></i> تخلف وزن (@Model.ViolationCodes.CrimeCodeWeightViolation)</span>
-                    <span class="legend-item"><i class="swatch swatch-both"></i> هر دو تخلف</span>
                     <span class="legend-item"><i class="swatch swatch-ok"></i> بدون تخلف</span>
                 </div>
                 <p class="readonly-note">این داشبورد فقط‌خواندنی است؛ هیچ رکورد خودرویی تغییر نمی‌کند و کد تخلفی محاسبه نمی‌شود.</p>

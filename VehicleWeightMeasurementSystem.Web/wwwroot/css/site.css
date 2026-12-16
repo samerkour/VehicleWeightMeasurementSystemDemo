@@ -176,7 +176,7 @@ h1 {
 
 .stats-row {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 16px;
 }
@@ -216,7 +216,6 @@ h1 {
 
 .stat-speed::before { background: var(--red); }
 .stat-weight::before { background: var(--orange); }
-.stat-both::before { background: var(--purple); }
 
 .dashboard-grid {
     display: grid;
@@ -520,7 +519,6 @@ select:focus,
 
 .swatch-speed { background: rgba(239, 68, 68, .75); }
 .swatch-weight { background: rgba(245, 158, 11, .75); }
-.swatch-both { background: rgba(168, 85, 247, .8); }
 .swatch-ok { background: rgba(34, 197, 94, .55); }
 
 .readonly-note {
@@ -715,10 +713,6 @@ select:focus,
 }
 
 @media (max-width: 900px) {
-    .stats-row {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
     .table-wrap {
         max-height: 58vh;
     }
