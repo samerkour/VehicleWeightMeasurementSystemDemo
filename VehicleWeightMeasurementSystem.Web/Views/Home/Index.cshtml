@@ -1,0 +1,201 @@
+@model DashboardViewModel
+
+@{
+    ViewData["Title"] = "داشبورد";
+
+    var dbChipClass = Model.Status.DatabaseOnline ? "online" : "offline";
+    var cameraChipClass = !Model.Camera.Enabled
+        ? "offline"
+        : Model.Camera.IsStreaming
+            ? "online"
+            : Model.Camera.State is "connecting" or "reconnecting"
+                ? "warn"
+                : "offline";
+
+    var cameraLabel = !Model.Camera.Enabled
+        ? "دوربین غیرفعال"
+        : Model.Camera.State switch
+        {
+            "streaming" => "دوربین متصل",
+            "connecting" => "در حال اتصال",
+            "reconnecting" => "اتصال مجدد",
+            "no-credentials" => "نیازمند رمز دوربین",
+            "ffmpeg-missing" => "FFmpeg یافت نشد",
+            "error" => "خطای دوربین",
+            "disabled" => "دوربین غیرفعال",
+            _ => "وضعیت دوربین"
+        };
+
+    var cameraHint = !string.IsNullOrWhiteSpace(Model.Camera.LastError)
+        ? Model.Camera.LastError
+        : Model.Camera.State switch
+        {
+            "ffmpeg-missing" => "FFmpeg روی سرور نصب نیست. آن را نصب کنید یا مسیر Camera:FfmpegPath را تنظیم کنید.",
+            "no-credentials" => "رمز دوربین را با User Secrets یا متغیر محیطی Camera__Password تنظیم کنید.",
+            _ => string.Empty
+        };
+}
+
+<main class="dashboard">
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-mark" aria-hidden="true">⚖</div>
+            <div>
+                <h1>پایش زنده خودروها</h1>
+                <p class="subtitle">توزین خودرو — نمایش بلادرنگ عبورها، محورها و تخلفات</p>
+            </div>
+        </div>
+
+        <div class="status-row">
+            <span id="dbChip" class="chip @dbChipClass" title="@Model.Status.DatabaseError">
+                <span class="dot"></span>
+                <span id="dbChipText">@(Model.Status.DatabaseOnline ? "پایگاه داده متصل" : "پایگاه داده قطع")</span>
+            </span>
+            <span id="cameraChip" class="chip @cameraChipClass">
+                <span class="dot"></span>
+                <span id="cameraChipText">@cameraLabel</span>
+            </span>
+            <span id="signalrChip" class="chip warn">
+                <span class="dot"></span>
+                <span id="signalrChipText">در حال اتصال...</span>
+            </span>
+        </div>
+    </header>
+
+    <section class="meta-row" aria-label="وضعیت به‌روزرسانی">
+        <div><span class="muted">آخرین به‌روزرسانی:</span> <strong id="lastUpdate">—</strong></div>
+        <div><span class="muted">آخرین رکورد:</span> <strong id="lastVehicle">—</strong></div>
+        <div><span class="muted">دوره پایش:</span> <strong id="pollInterval">۱ ثانیه</strong></div>
+        <div><span class="muted">رکوردهای نمایش‌داده‌شده:</span> <strong id="visibleCount">@Model.Rows.Count</strong></div>
+    </section>
+
+    <section class="stats-row" aria-label="آمار تخلفات">
+        <div class="stat">
+            <span id="statTotal">@Model.Rows.Count</span>
+            <label>کل رکوردها</label>
+        </div>
+        <div class="stat stat-speed">
+            <span id="statSpeed">۰</span>
+            <label>تخلف سرعت</label>
+        </div>
+        <div class="stat stat-weight">
+            <span id="statWeight">۰</span>
+            <label>تخلف وزن</label>
+        </div>
+        <div class="stat stat-both">
+            <span id="statBoth">۰</span>
+            <label>هر دو تخلف</label>
+        </div>
+    </section>
+
+    <div class="dashboard-grid">
+        <section class="panel vehicles-panel">
+            <div class="panel-header">
+                <div>
+                    <h2>جدول زنده عبورها</h2>
+                    <p class="panel-subtitle">جدیدترین رکوردها ابتدا نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
+                </div>
+                <div class="toolbar">
+                    <label class="search-box">
+                        <span class="search-icon" aria-hidden="true">⌕</span>
+                        <input id="searchInput" type="search" placeholder="جستجو بر اساس پلاک..." autocomplete="off" />
+                    </label>
+                    <select id="violationFilter" aria-label="فیلتر نوع تخلف">
+                        <option value="all">همه رکوردها</option>
+                        <option value="speed">تخلف سرعت</option>
+                        <option value="weight">تخلف وزن</option>
+                        <option value="both">هر دو تخلف</option>
+                        <option value="none">بدون تخلف</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table class="data-grid">
+                    <thead>
+                        <tr>
+                            <th data-sort="id" scope="col">شناسه</th>
+                            <th data-sort="timestamp" data-dir="desc" aria-sort="descending" scope="col">زمان تشخیص</th>
+                            <th data-sort="plate" scope="col">پلاک خودرو</th>
+                            <th data-sort="vehicleClass" scope="col">کلاس</th>
+                            <th data-sort="line" scope="col">خط / ایستگاه</th>
+                            <th data-sort="speed" scope="col">سرعت (km/h)</th>
+                            <th data-sort="grossWeight" scope="col">وزن ناخالص (kg)</th>
+                            <th data-sort="standardWeight" scope="col">وزن مجاز (kg)</th>
+                            <th data-sort="totalOverWeight" scope="col">اضافه‌بار (kg)</th>
+                            <th data-sort="axleCount" scope="col">تعداد محور</th>
+                            <th data-sort="crimeCodes" scope="col">کدهای تخلف</th>
+                            <th data-sort="violation" scope="col">وضعیت تخلف</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vehicleRows">
+                        @if (Model.Rows.Count == 0)
+                        {
+                            <tr class="empty-row">
+                                <td colspan="12">در انتظار دریافت داده از پایگاه داده...</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            foreach (var row in Model.Rows)
+                            {
+                                <partial name="_VehicleRow" model="row" />
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="panel-footer">
+                <div class="legend">
+                    <span class="legend-title">راهنمای رنگ‌ها:</span>
+                    <span class="legend-item"><i class="swatch swatch-speed"></i> تخلف سرعت (@Model.ViolationCodes.CrimeCodeSpeedViolation)</span>
+                    <span class="legend-item"><i class="swatch swatch-weight"></i> تخلف وزن (@Model.ViolationCodes.CrimeCodeWeightViolation)</span>
+                    <span class="legend-item"><i class="swatch swatch-both"></i> هر دو تخلف</span>
+                    <span class="legend-item"><i class="swatch swatch-ok"></i> بدون تخلف</span>
+                </div>
+                <p class="readonly-note">این داشبورد فقط‌خواندنی است؛ هیچ رکورد خودرویی تغییر نمی‌کند و کد تخلفی محاسبه نمی‌شود.</p>
+            </div>
+        </section>
+
+        <aside class="panel camera-panel">
+            <div class="panel-header">
+                <div>
+                    <h2>دوربین زنده</h2>
+                    <p class="panel-subtitle">Hikvision — جریان RTSP از طریق سرور به HLS تبدیل می‌شود.</p>
+                </div>
+            </div>
+
+            <div class="video-shell">
+                <video id="cameraVideo" muted autoplay playsinline controls data-stream-url="@Model.Camera.StreamUrl"></video>
+                <div id="videoOverlay" class="video-overlay @(Model.Camera.IsStreaming ? "hidden" : string.Empty)">
+                    <div class="video-overlay-content">
+                        <div class="spinner" aria-hidden="true"></div>
+                        <p id="videoOverlayText">@(string.IsNullOrWhiteSpace(Model.Camera.Message) ? "در انتظار اتصال دوربین..." : Model.Camera.Message)</p>
+                        <p id="cameraHint" class="hint">@cameraHint</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="camera-actions">
+                <button id="cameraReconnect" type="button" class="btn btn-primary" disabled="@(!Model.Camera.Enabled)">اتصال مجدد</button>
+                <span id="cameraMessage" class="muted">@Model.Camera.Message</span>
+            </div>
+
+        </aside>
+    </div>
+
+    <footer class="footer">
+        <span>Vehicle Weight Measurement System — Monitoring</span>
+        <span>© 2026 Farasoo Towzin. All Rights Reserved.</span>
+        <span class="muted">نسخه آزمایشی.</span>
+    </footer>
+</main>
+
+@Html.AntiForgeryToken()
+
+@section Scripts {
+    <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+    <script src="~/lib/hls/hls.min.js" asp-append-version="true"></script>
+    <script src="~/js/dashboard.js" asp-append-version="true"></script>
+}

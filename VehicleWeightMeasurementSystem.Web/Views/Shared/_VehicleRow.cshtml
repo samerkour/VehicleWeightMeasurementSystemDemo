@@ -1,0 +1,48 @@
+@model VehicleWeightMeasurementSystem.Web.Models.VehicleMonitorRow
+
+@{
+    var rowClass = Model.ViolationStatus switch
+    {
+        "both" => "row-both",
+        "speed" => "row-speed",
+        "weight" => "row-weight",
+        _ => string.Empty
+    };
+
+    var line = !string.IsNullOrWhiteSpace(Model.LineName)
+        ? Model.LineName
+        : !string.IsNullOrWhiteSpace(Model.LineCode)
+            ? Model.LineCode
+            : "—";
+
+    var maxAxle = Model.MaxAxleWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+    var axleTitle = $"حداکثر وزن محور: {maxAxle} kg | محور اضافه‌بار: {Model.OverweightAxleCount}";
+}
+
+<tr class="@rowClass" data-id="@Model.Id">
+    <td class="num">@Model.Id</td>
+    <td class="nowrap">@Model.Timestamp.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
+    <td class="plate">@(string.IsNullOrWhiteSpace(Model.PlateNumber) ? "—" : Model.PlateNumber)</td>
+    <td class="num">@(Model.VehicleClass?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
+    <td>@line</td>
+    <td class="num">@(Model.Speed?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—")</td>
+    <td class="num">@(Model.GrossWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>
+    <td class="num">@(Model.StandardWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>
+    <td class="num">@(Model.TotalOverWeight > 0 ? Model.TotalOverWeight.ToString("N0", CultureInfo.InvariantCulture) : "—")</td>
+    <td class="num" title="@axleTitle">@Model.AxleCount</td>
+    <td class="codes">@(string.IsNullOrWhiteSpace(Model.CrimeCodes) ? "—" : Model.CrimeCodes)</td>
+    <td class="badges">
+        @if (Model.SpeedViolation)
+        {
+            <span class="badge badge-speed">سرعت</span>
+        }
+        @if (Model.WeightViolation)
+        {
+            <span class="badge badge-weight">وزن</span>
+        }
+        @if (!Model.SpeedViolation && !Model.WeightViolation)
+        {
+            <span class="badge badge-ok">سالم</span>
+        }
+    </td>
+</tr>
