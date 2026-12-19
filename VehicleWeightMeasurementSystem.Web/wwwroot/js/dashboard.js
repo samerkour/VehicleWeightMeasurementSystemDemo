@@ -2,6 +2,7 @@
     'use strict';
 
     const MAX_CLIENT_ROWS = 1200;
+    const pollInterval = 5000; // 5 seconds
     const HTML_ESCAPES = {
         '&': '&amp;',
         '<': '&lt;',
@@ -22,6 +23,7 @@
         signalRStarting: false,
         signalRRetryTimer: null,
         fallbackTimer: null,
+        fallbackPollInFlight: false,
         cameraTimer: null,
         renderScheduled: false,
         lastRenderAt: 0
@@ -89,13 +91,16 @@
 
         if (els.search) {
             let timer = null;
-            els.search.addEventListener('input', function () {
+            const applySearch = function () {
+                state.search = normalizePlateForSearch(els.search.value);
+                scheduleRender();
+            };
+            const scheduleSearch = function () {
                 window.clearTimeout(timer);
-                timer = window.setTimeout(function () {
-                    state.search = normalizePlate(els.search.value);
-                    scheduleRender();
-                }, 120);
-            });
+                timer = window.setTimeout(applySearch, 120);
+            };
+            els.search.addEventListener('input', scheduleSearch);
+            els.search.addEventListener('search', scheduleSearch);
         }
 
         if (els.violation) {
@@ -209,8 +214,8 @@
         if (state.violation === 'none' && (row.speedViolation || row.weightViolation)) return false;
 
         if (state.search) {
-            const plate = normalizePlate(row.plateNumber);
-            if (plate.indexOf(state.search) === -1) {
+            const keys = plateSearchKeys(row.plateNumber);
+            if (keys[0].indexOf(state.search) === -1 && keys[1].indexOf(state.search) === -1) {
                 return false;
             }
         }
@@ -230,10 +235,6 @@
             case 'plate':
                 av = a.plateNumber || '';
                 bv = b.plateNumber || '';
-                break;
-            case 'line':
-                av = a.lineName || a.lineCode || '';
-                bv = b.lineName || b.lineCode || '';
                 break;
             case 'violation':
                 av = violationRank(a);
@@ -309,16 +310,12 @@
                     ? 'row-weight'
                     : '';
 
-        const line = row.lineName || row.lineCode || '—';
         const maxAxle = formatNumber(row.maxAxleWeight, 0);
         const axleTitle = 'حداکثر وزن محور: ' + maxAxle + ' kg | محور اضافه‌بار: ' + formatInt(row.overweightAxleCount);
 
         return '<tr class="' + rowClass + '" data-id="' + row.id + '">' +
-            '<td class="num">' + formatInt(row.id) + '</td>' +
             '<td class="nowrap">' + formatTime(row.timestamp) + '</td>' +
-            '<td class="plate">' + escapeHtml(row.plateNumber || '—') + '</td>' +
-            '<td class="num">' + (row.vehicleClass == null ? '—' : formatInt(row.vehicleClass)) + '</td>' +
-            '<td>' + escapeHtml(line) + '</td>' +
+            '<td class="plate">' + escapeHtml(normalizePlate(row.plateNumber) || '—') + '</td>' +
             '<td class="num">' + formatNumber(row.speed, 1) + '</td>' +
             '<td class="num">' + formatNumber(row.grossWeight, 0) + '</td>' +
             '<td class="num">' + formatNumber(row.standardWeight, 0) + '</td>' +
@@ -330,7 +327,7 @@
     }
 
     function emptyRowHtml(message) {
-        return '<tr class="empty-row"><td colspan="12">' + escapeHtml(message) + '</td></tr>';
+        return '<tr class="empty-row"><td colspan="9">' + escapeHtml(message) + '</td></tr>';
     }
 
     function badges(row) {
@@ -471,6 +468,10 @@
         }
 
         const poll = async function () {
+            if (state.fallbackPollInFlight) {
+                return;
+            }
+            state.fallbackPollInFlight = true;
             try {
                 const responses = await Promise.all([
                     fetch('/api/vehicles/latest?count=500', { cache: 'no-store' }),
@@ -485,11 +486,13 @@
                 }
             } catch (error) {
                 console.warn('Fallback polling failed', error);
+            } finally {
+                state.fallbackPollInFlight = false;
             }
         };
 
         poll();
-        state.fallbackTimer = window.setInterval(poll, 2000);
+        state.fallbackTimer = window.setInterval(poll, pollInterval);
     }
 
     function stopFallbackPolling() {
@@ -515,7 +518,7 @@
         setText(els.lastVehicle, formatTime(status.lastVehicleAt));
 
         if (els.pollInterval) {
-            const seconds = status.pollIntervalMs ? status.pollIntervalMs / 1000 : 1;
+            const seconds = status.pollIntervalMs ? status.pollIntervalMs / 1000 : pollInterval / 1000;
             els.pollInterval.textContent = formatNumber(seconds, 1) + ' ثانیه';
         }
     }
@@ -757,18 +760,55 @@
 
     /* -------------------------------------------------------------- helpers */
 
+    const PERSIAN_DIGITS = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
+
+    function normalizePlateCharacters(value) {
+        return String(value == null ? '' : value)
+            // Strip bidi controls, zero-width characters, BOM, tatweel and Arabic diacritics.
+            .replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
+            // English and Arabic-Indic digits -> Persian digits.
+            .replace(/[0-9]/g, function (digit) {
+                return PERSIAN_DIGITS.charAt(digit.charCodeAt(0) - 0x30);
+            })
+            .replace(/[\u0660-\u0669]/g, function (digit) {
+                return PERSIAN_DIGITS.charAt(digit.charCodeAt(0) - 0x0660);
+            })
+            // Arabic letter variants -> Persian forms.
+            .replace(/\u064A/g, '\u06CC') // ي -> ی
+            .replace(/\u0649/g, '\u06CC') // ى -> ی
+            .replace(/\u0643/g, '\u06A9') // ك -> ک
+            .replace(/\u0629/g, '\u0647'); // ة -> ه
+    }
+
+    // Display form: keeps the meaningful plate components separated by single spaces.
     function normalizePlate(value) {
-        return String(value || '')
+        return normalizePlateCharacters(value)
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function plateSearchTokens(value) {
+        return normalizePlateCharacters(value)
             .toLowerCase()
-            .replace(/ي/g, 'ی')
-            .replace(/ك/g, 'ک')
-            .replace(/[۰-۹]/g, function (digit) {
-                return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit));
-            })
-            .replace(/[٠-٩]/g, function (digit) {
-                return String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit));
-            })
-            .replace(/\s+/g, '');
+            .replace(/iran/g, '\u0627\u06CC\u0631\u0627\u0646')
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    // Search form: comparison-friendly key. Spaces are ignored so partial queries
+    // can span adjacent plate components, e.g. "ع ۹۸" matches "۶۸ ایران ۱۱۴ ع ۹۸".
+    function normalizePlateForSearch(value) {
+        return plateSearchTokens(value).join('');
+    }
+
+    // Users may enter plate components in either display order or right-to-left
+    // reading order, so search against both compact component orders.
+    function plateSearchKeys(value) {
+        const tokens = plateSearchTokens(value);
+        return [
+            tokens.join(''),
+            tokens.slice().reverse().join('')
+        ];
     }
 
     function formatInt(value) {

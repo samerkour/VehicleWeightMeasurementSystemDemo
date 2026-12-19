@@ -7,7 +7,7 @@ using VehicleWeightMeasurementSystem.Web.Models;
 namespace VehicleWeightMeasurementSystem.Web.Services;
 
 /// <summary>
-/// Single background polling loop. A PeriodicTimer keeps the one-second cadence
+/// Single background polling loop. A PeriodicTimer keeps the five-second cadence
 /// without ever starting a second overlapping cycle: each cycle is awaited before
 /// the next tick is consumed.
 /// </summary>

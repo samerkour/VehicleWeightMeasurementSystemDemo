@@ -65,7 +65,7 @@
     <section class="meta-row" aria-label="وضعیت به‌روزرسانی">
         <div><span class="muted">آخرین به‌روزرسانی:</span> <strong id="lastUpdate">—</strong></div>
         <div><span class="muted">آخرین رکورد:</span> <strong id="lastVehicle">—</strong></div>
-        <div><span class="muted">دوره پایش:</span> <strong id="pollInterval">۱ ثانیه</strong></div>
+        <div><span class="muted">دوره پایش:</span> <strong id="pollInterval">۵ ثانیه</strong></div>
         <div><span class="muted">رکوردهای نمایش‌داده‌شده:</span> <strong id="visibleCount">@Model.Rows.Count</strong></div>
     </section>
 
@@ -109,11 +109,8 @@
                 <table class="data-grid">
                     <thead>
                         <tr>
-                            <th data-sort="id" scope="col">شناسه</th>
                             <th data-sort="timestamp" data-dir="desc" aria-sort="descending" scope="col">زمان تشخیص</th>
                             <th data-sort="plate" scope="col">پلاک خودرو</th>
-                            <th data-sort="vehicleClass" scope="col">کلاس</th>
-                            <th data-sort="line" scope="col">خط / ایستگاه</th>
                             <th data-sort="speed" scope="col">سرعت (km/h)</th>
                             <th data-sort="grossWeight" scope="col">وزن ناخالص (kg)</th>
                             <th data-sort="standardWeight" scope="col">وزن مجاز (kg)</th>
@@ -127,7 +124,7 @@
                         @if (Model.Rows.Count == 0)
                         {
                             <tr class="empty-row">
-                                <td colspan="12">در انتظار دریافت داده از پایگاه داده...</td>
+                                <td colspan="9">در انتظار دریافت داده از پایگاه داده...</td>
                             </tr>
                         }
                         else

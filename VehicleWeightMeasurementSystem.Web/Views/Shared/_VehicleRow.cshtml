@@ -9,22 +9,13 @@
         _ => string.Empty
     };
 
-    var line = !string.IsNullOrWhiteSpace(Model.LineName)
-        ? Model.LineName
-        : !string.IsNullOrWhiteSpace(Model.LineCode)
-            ? Model.LineCode
-            : "—";
-
     var maxAxle = Model.MaxAxleWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
     var axleTitle = $"حداکثر وزن محور: {maxAxle} kg | محور اضافه‌بار: {Model.OverweightAxleCount}";
 }
 
 <tr class="@rowClass" data-id="@Model.Id">
-    <td class="num">@Model.Id</td>
     <td class="nowrap">@Model.Timestamp.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
     <td class="plate">@(string.IsNullOrWhiteSpace(Model.PlateNumber) ? "—" : Model.PlateNumber)</td>
-    <td class="num">@(Model.VehicleClass?.ToString(CultureInfo.InvariantCulture) ?? "—")</td>
-    <td>@line</td>
     <td class="num">@(Model.Speed?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—")</td>
     <td class="num">@(Model.GrossWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>
     <td class="num">@(Model.StandardWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>

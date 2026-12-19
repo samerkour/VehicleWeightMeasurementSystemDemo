@@ -1,12 +1,12 @@
 namespace VehicleWeightMeasurementSystem.Web.Services;
 
 /// <summary>
-/// Polling loop configuration. The poll interval is intentionally small
-/// (one second) because only the newest IDs and a small recent window are read.
+/// Polling loop configuration. The poll interval is five seconds; each cycle
+/// reads only the newest IDs and a small recent window.
 /// </summary>
 public sealed class MonitoringOptions
 {
-    public int PollIntervalMs { get; set; } = 1000;
+    public int PollIntervalMs { get; set; } = 5000;
 
     /// <summary>How many of the newest rows are kept/rendered on the dashboard.</summary>
     public int SnapshotSize { get; set; } = 200;

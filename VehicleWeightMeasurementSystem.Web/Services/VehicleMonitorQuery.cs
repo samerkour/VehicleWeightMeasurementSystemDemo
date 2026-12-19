@@ -64,7 +64,8 @@ public sealed class VehicleMonitorQuery : IVehicleMonitorQuery
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
 
         var vehicles = await db.Vehicles.AsNoTracking()
-            .OrderByDescending(vehicle => vehicle.Id)
+            .OrderByDescending(vehicle => vehicle.Timestamp)
+            .ThenByDescending(vehicle => vehicle.Id)
             .Take(count)
             .ToListAsync(cancellationToken);
 
@@ -105,7 +106,8 @@ public sealed class VehicleMonitorQuery : IVehicleMonitorQuery
             .Concat(recentRows)
             .GroupBy(vehicle => vehicle.Id)
             .Select(group => group.First())
-            .OrderBy(vehicle => vehicle.Id)
+            .OrderByDescending(vehicle => vehicle.Timestamp)
+            .ThenByDescending(vehicle => vehicle.Id)
             .ToList();
 
         return await MaterializeAsync(db, merged, cancellationToken);
