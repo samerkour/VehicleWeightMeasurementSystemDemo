@@ -1,0 +1,308 @@
+@model ReportPageViewModel
+
+@{
+    ViewData["Title"] = "گزارش خودروها";
+
+    var speedCode = PersianDateHelper.ToPersianDigits(Model.ViolationCodes.CrimeCodeSpeedViolation.ToString(CultureInfo.InvariantCulture));
+    var weightCode = PersianDateHelper.ToPersianDigits(Model.ViolationCodes.CrimeCodeWeightViolation.ToString(CultureInfo.InvariantCulture));
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/reports.css" asp-append-version="true" />
+}
+
+<main class="reports-page"
+      id="reportsPage"
+      data-today-jalali="@Model.TodayJalali"
+      data-default-page-size="@Model.DefaultPageSize"
+      data-default-sort="@Model.DefaultSort"
+      data-default-sort-dir="@Model.DefaultSortDir"
+      data-speed-code="@Model.ViolationCodes.CrimeCodeSpeedViolation"
+      data-weight-code="@Model.ViolationCodes.CrimeCodeWeightViolation">
+
+    <header class="reports-hero">
+        <div class="brand">
+            <div class="brand-mark" aria-hidden="true">📊</div>
+            <div>
+                <h1>گزارش خودروها</h1>
+                <p class="subtitle">جستجو، فیلتر پیشرفته، مرتب‌سازی و خروجی اکسل از رکوردهای توزین</p>
+            </div>
+        </div>
+
+        <div class="reports-hero-meta">
+            <span class="meta-pill">امروز: <strong>@Model.TodayJalali</strong></span>
+            <span class="meta-pill" title="منطقه زمانی گزارش">منطقه زمانی: <strong dir="ltr">@Model.TimeZoneLabel</strong></span>
+            <span class="meta-pill">کد تخلف سرعت: <strong>@speedCode</strong></span>
+            <span class="meta-pill">کد تخلف وزن: <strong>@weightCode</strong></span>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(Model.LoadWarning))
+    {
+        <div class="report-alert warn" role="status">@Model.LoadWarning</div>
+    }
+
+    <form id="reportFilterForm" class="panel report-filters" novalidate autocomplete="off">
+        <div class="panel-header">
+            <div>
+                <h2>فیلترهای گزارش</h2>
+                <p class="panel-subtitle">همه فیلترها با هم (AND) اعمال می‌شوند. تاریخ‌ها شمسی و بر اساس زمان محلی ثبت‌شده در پایگاه داده هستند.</p>
+            </div>
+            <div class="report-actions">
+                <button type="submit" id="applyFilters" class="btn btn-primary">اعمال فیلترها</button>
+                <button type="button" id="clearFilters" class="btn">پاک کردن فیلترها</button>
+                <button type="button" id="exportExcel" class="btn btn-export">خروجی اکسل</button>
+            </div>
+        </div>
+
+        <div class="filter-body">
+            <div class="filter-grid">
+                <div class="filter-field">
+                    <label for="fromDate">از تاریخ (شمسی)</label>
+                    <div class="date-input-group">
+                        <input type="text" id="fromDate" name="fromDate" class="jalali-input" inputmode="numeric"
+                               placeholder="۱۴۰۵/۰۸/۱۱" maxlength="10" aria-describedby="dateHelp" />
+                        <button type="button" class="calendar-trigger" data-calendar-target="fromDate" aria-label="باز کردن تقویم تاریخ شروع" title="انتخاب از تقویم">
+                            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                                <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+                                <path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="filter-field time-field">
+                    <label for="fromTime">از ساعت (اختیاری)</label>
+                    <input type="text" id="fromTime" name="fromTime" class="time-input" inputmode="numeric"
+                           placeholder="۱۴:۳۰" maxlength="5" aria-describedby="dateHelp" />
+                </div>
+
+                <div class="filter-field">
+                    <label for="toDate">تا تاریخ (شمسی)</label>
+                    <div class="date-input-group">
+                        <input type="text" id="toDate" name="toDate" class="jalali-input" inputmode="numeric"
+                               placeholder="۱۴۰۵/۰۸/۱۲" maxlength="10" aria-describedby="dateHelp" />
+                        <button type="button" class="calendar-trigger" data-calendar-target="toDate" aria-label="باز کردن تقویم تاریخ پایان" title="انتخاب از تقویم">
+                            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                                <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect>
+                                <path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="filter-field time-field">
+                    <label for="toTime">تا ساعت (اختیاری)</label>
+                    <input type="text" id="toTime" name="toTime" class="time-input" inputmode="numeric"
+                           placeholder="۱۸:۰۰" maxlength="5" aria-describedby="dateHelp" />
+                </div>
+
+                <div class="filter-field filter-span-2">
+                    <label for="plate">پلاک خودرو</label>
+                    <input type="text" id="plate" name="plate" maxlength="60"
+                           placeholder="مثال: ۶۸ ایران ۱۱۴ ع ۹۸ یا ۱۱۴ ع ۹۸" />
+                    <span class="field-hint">جستجوی بخشی از پلاک، با ارقام فارسی/عربی/انگلیسی و در هر دو ترتیب اجزا.</span>
+                </div>
+
+                <div class="filter-field">
+                    <label for="lineId">خط عبوری</label>
+                    <select id="lineId" name="lineId">
+                        <option value="">همه خطوط</option>
+                        @foreach (var line in Model.Lines)
+                        {
+                            var lineLabel = string.IsNullOrWhiteSpace(line.LineCode)
+                                ? line.LineName
+                                : $"{line.LineName} ({line.LineCode})";
+                            if (!line.IsActive)
+                            {
+                                lineLabel += " — غیرفعال";
+                            }
+                            <option value="@line.Id">@lineLabel</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="filter-field">
+                    <label for="violationStatus">وضعیت تخلف</label>
+                    <select id="violationStatus" name="violationStatus">
+                        <option value="all" selected>همه رکوردها</option>
+                        <option value="none">بدون تخلف</option>
+                        <option value="speed">دارای تخلف سرعت (@speedCode)</option>
+                        <option value="weight">دارای تخلف وزن (@weightCode)</option>
+                        <option value="both">هر دو تخلف (سرعت و وزن)</option>
+                    </select>
+                </div>
+
+                <div class="filter-field filter-span-2">
+                    <label for="crimeCodes">کدهای تخلف</label>
+                    <input type="text" id="crimeCodes" name="crimeCodes" maxlength="80"
+                           placeholder="مثال: ۲۰۵۶ یا ۲۰۵۶، ۲۰۲۰" />
+                    <span class="field-hint">با کاما جدا کنید؛ رکورد باید همه کدهای واردشده را داشته باشد.</span>
+                </div>
+            </div>
+
+            <p id="dateHelp" class="filter-note">
+                اگر ساعت خالی باشد، کل روز انتخاب‌شده در نظر گرفته می‌شود (از ۰۰:۰۰ تا پایان همان روز). ساعت پایان تا انتهای همان دقیقه شامل است.
+                بازه تاریخ/ساعت با زمان محلی ثبت‌شده در <code dir="ltr">dbo.Vehicles.Timestamp</code> مقایسه می‌شود (بدون تبدیل به UTC).
+            </p>
+
+            <div class="range-grid" aria-label="فیلترهای بازه عددی">
+                <fieldset class="range-card">
+                    <legend>وزن ناخالص (kg)</legend>
+                    <div class="range-inputs">
+                        <label>حداقل<input type="text" id="minGrossWeight" name="minGrossWeight" inputmode="decimal" placeholder="۰" /></label>
+                        <span class="range-sep">تا</span>
+                        <label>حداکثر<input type="text" id="maxGrossWeight" name="maxGrossWeight" inputmode="decimal" placeholder="∞" /></label>
+                    </div>
+                    <span class="field-hint" dir="ltr">TotalWeight</span>
+                </fieldset>
+
+                <fieldset class="range-card">
+                    <legend>وزن مجاز (kg)</legend>
+                    <div class="range-inputs">
+                        <label>حداقل<input type="text" id="minAllowedWeight" name="minAllowedWeight" inputmode="decimal" placeholder="۰" /></label>
+                        <span class="range-sep">تا</span>
+                        <label>حداکثر<input type="text" id="maxAllowedWeight" name="maxAllowedWeight" inputmode="decimal" placeholder="∞" /></label>
+                    </div>
+                    <span class="field-hint" dir="ltr">MaxAllowedWeightForClass</span>
+                </fieldset>
+
+                <fieldset class="range-card">
+                    <legend>اضافه‌بار (kg)</legend>
+                    <div class="range-inputs">
+                        <label>حداقل<input type="text" id="minOverWeight" name="minOverWeight" inputmode="decimal" placeholder="۰" /></label>
+                        <span class="range-sep">تا</span>
+                        <label>حداکثر<input type="text" id="maxOverWeight" name="maxOverWeight" inputmode="decimal" placeholder="∞" /></label>
+                    </div>
+                    <span class="field-hint" dir="ltr">TotalOverWeight</span>
+                </fieldset>
+
+                <fieldset class="range-card">
+                    <legend>سرعت (km/h)</legend>
+                    <div class="range-inputs">
+                        <label>حداقل<input type="text" id="minSpeed" name="minSpeed" inputmode="decimal" placeholder="۰" /></label>
+                        <span class="range-sep">تا</span>
+                        <label>حداکثر<input type="text" id="maxSpeed" name="maxSpeed" inputmode="decimal" placeholder="∞" /></label>
+                    </div>
+                    <span class="field-hint" dir="ltr">Speed</span>
+                </fieldset>
+
+                <fieldset class="range-card">
+                    <legend>تعداد محور</legend>
+                    <div class="range-inputs">
+                        <label>حداقل<input type="text" id="minAxleCount" name="minAxleCount" inputmode="numeric" placeholder="۰" /></label>
+                        <span class="range-sep">تا</span>
+                        <label>حداکثر<input type="text" id="maxAxleCount" name="maxAxleCount" inputmode="numeric" placeholder="∞" /></label>
+                    </div>
+                    <span class="field-hint" dir="ltr">AxleCount</span>
+                </fieldset>
+            </div>
+
+            <p class="filter-note weight-mapping-note">
+                نگاشت ستون‌های واقعی پایگاه داده: وزن ناخالص = <code dir="ltr">TotalWeight</code>، وزن مجاز = <code dir="ltr">MaxAllowedWeightForClass</code>، اضافه‌بار = <code dir="ltr">TotalOverWeight</code>.
+                در پایگاه داده فعلی ستون جداگانه‌ای برای وزن خالی (Empty) یا وزن خالص (Net) وجود ندارد.
+            </p>
+        </div>
+    </form>
+
+    <section class="panel report-results" aria-label="نتایج گزارش">
+        <div class="panel-header results-header">
+            <div>
+                <h2>نتایج گزارش</h2>
+                <p class="panel-subtitle">فیلتر، مرتب‌سازی و صفحه‌بندی روی سرور و با خواندن مستقیم از پایگاه داده انجام می‌شود.</p>
+            </div>
+            <div class="results-tools">
+                <span id="reportSummary" class="summary-badge" aria-live="polite">در حال بارگذاری…</span>
+                <label class="page-size-label" for="pageSize">
+                    تعداد در صفحه
+                    <select id="pageSize" name="pageSize">
+                        @foreach (var size in Model.AllowedPageSizes)
+                        {
+                            var sizeText = PersianDateHelper.ToPersianDigits(size.ToString(CultureInfo.InvariantCulture));
+                            <option value="@size" selected="@(size == Model.DefaultPageSize)">@sizeText</option>
+                        }
+                    </select>
+                </label>
+            </div>
+        </div>
+
+        <div id="reportError" class="report-alert error" role="alert" hidden></div>
+
+        <div class="table-wrap report-table-wrap">
+            <table class="data-grid report-grid" id="reportTable" aria-label="جدول گزارش خودروها">
+                <thead>
+                    <tr>
+                        <th data-sort="timestamp" data-dir="desc" aria-sort="descending" tabindex="0" scope="col">زمان تشخیص</th>
+                        <th data-sort="plate" aria-sort="none" tabindex="0" scope="col">پلاک خودرو</th>
+                        <th data-sort="line" aria-sort="none" tabindex="0" scope="col">خط عبوری</th>
+                        <th data-sort="speed" aria-sort="none" tabindex="0" scope="col">سرعت (km/h)</th>
+                        <th data-sort="averageSpeed" aria-sort="none" tabindex="0" scope="col">سرعت میانگین (km/h)</th>
+                        <th data-sort="grossWeight" aria-sort="none" tabindex="0" scope="col">وزن ناخالص (kg)</th>
+                        <th data-sort="allowedWeight" aria-sort="none" tabindex="0" scope="col">وزن مجاز (kg)</th>
+                        <th data-sort="overWeight" aria-sort="none" tabindex="0" scope="col">اضافه‌بار (kg)</th>
+                        <th data-sort="axleCount" aria-sort="none" tabindex="0" scope="col">تعداد محور</th>
+                        <th data-sort="vehicleClass" aria-sort="none" tabindex="0" scope="col">کلاس خودرو</th>
+                        <th data-sort="crimeCodes" aria-sort="none" tabindex="0" scope="col">کدهای تخلف</th>
+                        <th data-sort="violation" aria-sort="none" tabindex="0" scope="col">وضعیت تخلف</th>
+                    </tr>
+                </thead>
+                <tbody id="reportRows">
+                    <tr class="empty-row">
+                        <td colspan="12">در حال دریافت اطلاعات گزارش از پایگاه داده…</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="report-pager" aria-label="صفحه‌بندی گزارش">
+            <div class="pager-buttons" role="group" aria-label="کنترل صفحه‌بندی">
+                <button type="button" class="btn pager-btn" id="firstPage" disabled>|« اولین</button>
+                <button type="button" class="btn pager-btn" id="prevPage" disabled>« قبلی</button>
+                <span id="pageInfo" class="page-info" aria-live="polite">صفحه ۱ از ۱</span>
+                <button type="button" class="btn pager-btn" id="nextPage" disabled>بعدی »</button>
+                <button type="button" class="btn pager-btn" id="lastPage" disabled>آخرین »|</button>
+            </div>
+            <div class="legend report-legend">
+                <span class="legend-title">راهنمای رنگ‌ها:</span>
+                <span class="legend-item"><i class="swatch swatch-speed"></i> تخلف سرعت</span>
+                <span class="legend-item"><i class="swatch swatch-weight"></i> تخلف وزن</span>
+                <span class="legend-item"><i class="swatch swatch-both"></i> هر دو تخلف</span>
+                <span class="legend-item"><i class="swatch swatch-ok"></i> بدون تخلف</span>
+            </div>
+        </div>
+
+        <div class="report-footnote">
+            <p class="readonly-note">
+                این صفحه فقط‌خواندنی است؛ هیچ رکورد، محاسبه تخلف یا تنظیمات دوربین و داشبورد زنده را تغییر نمی‌دهد.
+                خروجی اکسل شامل همه رکوردهای منطبق با فیلترهای فعال و با همان مرتب‌سازی جدول است.
+            </p>
+        </div>
+    </section>
+</main>
+
+<div id="jalaliCalendar" class="jalali-popover" role="dialog" aria-modal="false" aria-label="انتخاب تاریخ شمسی" hidden>
+    <div class="jalali-cal-header">
+        <button type="button" class="cal-nav" data-cal-nav="prevMonth" aria-label="ماه قبل">‹</button>
+        <div class="jalali-cal-title">
+            <strong id="calMonthLabel"></strong>
+            <span class="cal-year-controls">
+                <button type="button" class="cal-nav cal-nav-small" data-cal-nav="prevYear" aria-label="سال قبل">«</button>
+                <span id="calYearLabel"></span>
+                <button type="button" class="cal-nav cal-nav-small" data-cal-nav="nextYear" aria-label="سال بعد">»</button>
+            </span>
+        </div>
+        <button type="button" class="cal-nav" data-cal-nav="nextMonth" aria-label="ماه بعد">›</button>
+    </div>
+    <div class="jalali-cal-weekdays" aria-hidden="true">
+        <span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span>
+    </div>
+    <div id="calDays" class="jalali-cal-days" role="grid" aria-label="روزهای ماه"></div>
+    <div class="jalali-cal-footer">
+        <button type="button" class="cal-foot-btn" id="calTodayBtn">امروز</button>
+        <button type="button" class="cal-foot-btn cal-clear-btn" id="calClearBtn">پاک کردن</button>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/reports.js" asp-append-version="true"></script>
+}

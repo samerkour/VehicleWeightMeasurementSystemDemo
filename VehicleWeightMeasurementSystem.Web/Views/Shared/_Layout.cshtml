@@ -1,13 +1,36 @@
+@{
+    var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
+    var isDashboard = string.Equals(currentController, "Home", StringComparison.OrdinalIgnoreCase);
+    var isReports = string.Equals(currentController, "Reports", StringComparison.OrdinalIgnoreCase);
+}
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>@ViewData["Title"] - پایش زنده خودروها</title>
+    <title>@ViewData["Title"] - سامانه توزین خودرو</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
+    <nav class="app-nav" aria-label="ناوبری اصلی برنامه">
+        <div class="app-nav-inner">
+            <a class="app-nav-brand" asp-controller="Home" asp-action="Index">
+                <span class="app-nav-logo" aria-hidden="true">⚖</span>
+                <span>سامانه توزین خودرو</span>
+            </a>
+            <div class="app-nav-links">
+                <a class="app-nav-link @(isDashboard ? "active" : string.Empty)"
+                   asp-controller="Home" asp-action="Index"
+                   aria-current="@(isDashboard ? "page" : null)">پایش زنده</a>
+                <a class="app-nav-link @(isReports ? "active" : string.Empty)"
+                   asp-controller="Reports" asp-action="Index"
+                   aria-current="@(isReports ? "page" : null)">گزارش خودروها</a>
+            </div>
+        </div>
+    </nav>
+
     @RenderBody()
 
     @await RenderSectionAsync("Scripts", required: false)

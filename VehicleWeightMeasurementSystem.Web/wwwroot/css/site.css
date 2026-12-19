@@ -43,6 +43,88 @@ body {
     line-height: 1.6;
 }
 
+.app-nav {
+    width: 100%;
+    padding: 14px 24px 0;
+}
+
+.app-nav-inner {
+    width: min(1800px, 100%);
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: rgba(11, 20, 36, .74);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .18);
+}
+
+.app-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 13.5px;
+    white-space: nowrap;
+}
+
+.app-nav-logo {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    font-size: 15px;
+    color: #fff;
+}
+
+.app-nav-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.app-nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 14px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.app-nav-link:hover {
+    color: var(--text);
+    background: rgba(59, 130, 246, .10);
+}
+
+.app-nav-link.active {
+    color: #fff;
+    background: linear-gradient(180deg, rgba(37, 99, 235, .92), rgba(29, 78, 216, .92));
+    border-color: rgba(96, 165, 250, .45);
+    box-shadow: 0 6px 18px rgba(37, 99, 235, .22);
+}
+
+.app-nav-link:focus-visible,
+.app-nav-brand:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+}
+
 .dashboard {
     width: min(1800px, 100%);
     margin: 0 auto;
@@ -719,6 +801,14 @@ select:focus,
 }
 
 @media (max-width: 640px) {
+    .app-nav {
+        padding: 12px 12px 0;
+    }
+
+    .app-nav-inner {
+        padding: 7px 9px;
+    }
+
     .dashboard {
         padding: 16px 12px 24px;
     }

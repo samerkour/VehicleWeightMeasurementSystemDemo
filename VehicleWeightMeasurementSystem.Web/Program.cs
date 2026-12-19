@@ -6,6 +6,7 @@ using VehicleWeightMeasurementSystem.Web.Camera;
 using VehicleWeightMeasurementSystem.Web.Data;
 using VehicleWeightMeasurementSystem.Web.Hubs;
 using VehicleWeightMeasurementSystem.Web.Services;
+using VehicleWeightMeasurementSystem.Web.Services.Reporting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -120,7 +121,14 @@ builder.Services.AddDbContextFactory<MonitoringDbContext>(options =>
 
 builder.Services.Configure<MonitoringOptions>(builder.Configuration.GetSection("Monitoring"));
 builder.Services.Configure<ViolationCodeOptions>(builder.Configuration.GetSection("VehicleClassification"));
+builder.Services.Configure<ReportingOptions>(builder.Configuration.GetSection("Reporting"));
 builder.Services.Configure<CameraOptions>(builder.Configuration.GetSection("Camera"));
+
+// Vehicle reports are read-only and use the same MonitoringDbContext factory.
+builder.Services.AddSingleton<ReportingClock>();
+builder.Services.AddSingleton<VehicleReportRequestParser>();
+builder.Services.AddSingleton<IVehicleReportQuery, VehicleReportQuery>();
+builder.Services.AddSingleton<IVehicleReportExcelExporter, VehicleReportExcelExporter>();
 
 // Exactly one polling service instance: the singleton is also exposed to the
 // diagnostics controller, and the hosted-service registration reuses it.
