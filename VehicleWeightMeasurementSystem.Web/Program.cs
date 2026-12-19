@@ -10,11 +10,38 @@ using VehicleWeightMeasurementSystem.Web.Services.Reporting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// appsettings.Local.json is optional and never committed. Environment variables
-// (for example Camera__Password) are re-added afterwards so they always win.
+// Use exactly one environment-specific configuration file:
+//   Development -> appsettings.json
+//   Production  -> appsettings.Production.json
+// Clear the default providers so no implicit appsettings.{Environment}.json file
+// is ever loaded. Secrets come from User Secrets in Development and from
+// environment variables (or another host-provided provider) in Production.
+builder.Configuration.Sources.Clear();
+
+string configurationFile;
+if (builder.Environment.IsDevelopment())
+{
+    configurationFile = "appsettings.json";
+    builder.Configuration.AddJsonFile(configurationFile, optional: false, reloadOnChange: true);
+    builder.Configuration.AddUserSecrets<Program>(optional: true);
+}
+else if (builder.Environment.IsProduction())
+{
+    configurationFile = "appsettings.Production.json";
+    builder.Configuration.AddJsonFile(configurationFile, optional: false, reloadOnChange: true);
+}
+else
+{
+    throw new InvalidOperationException(
+        $"Unsupported environment '{builder.Environment.EnvironmentName}'. " +
+        "Set ASPNETCORE_ENVIRONMENT to Development or Production.");
+}
+
+// Environment variables and command-line arguments override the JSON file
+// (and User Secrets in Development), so secrets never need to be committed.
 builder.Configuration
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
-    .AddEnvironmentVariables();
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
 
 // Serilog writes the same application logs to a rolling file. The console
 // provider stays enabled, so logs are visible in both places.
@@ -102,7 +129,9 @@ var connectionString = builder.Configuration.GetConnectionString("DefaultConnect
 if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
-        "Connection string 'DefaultConnection' is not configured. Set it in appsettings.json, appsettings.Local.json or the ConnectionStrings__DefaultConnection environment variable.");
+        "Connection string 'DefaultConnection' is not configured. Set ConnectionStrings:DefaultConnection " +
+        "in the environment-specific appsettings JSON file or provide the " +
+        "ConnectionStrings__DefaultConnection environment variable.");
 }
 
 var commandTimeoutSeconds = builder.Configuration.GetValue<int?>("Monitoring:CommandTimeoutSeconds") ?? 15;

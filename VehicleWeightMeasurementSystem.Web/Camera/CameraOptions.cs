@@ -2,8 +2,8 @@ namespace VehicleWeightMeasurementSystem.Web.Camera;
 
 /// <summary>
 /// Hikvision RTSP settings. The password is never written to source control;
-/// supply it through Camera:Password in user secrets, appsettings.Local.json or
-/// the Camera__Password environment variable.
+/// supply it through Camera:Password in user secrets (Development) or the
+/// Camera__Password environment variable (Production).
 /// </summary>
 public sealed class CameraOptions
 {

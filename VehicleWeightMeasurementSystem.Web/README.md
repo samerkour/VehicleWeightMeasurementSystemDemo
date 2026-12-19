@@ -51,8 +51,27 @@ so polling cycles can never overlap.
 
 ## Configuration
 
-`appsettings.json` contains the non-secret defaults. It uses the same connection
-string convention as the WinForms application:
+The web app uses exactly two JSON files. The environment selects which one
+is loaded automatically at startup; no other environment-specific JSON file
+is read.
+
+| `ASPNETCORE_ENVIRONMENT` | Configuration file |
+| --- | --- |
+| `Development` | `appsettings.json` |
+| `Production` (also the default when unset) | `appsettings.Production.json` |
+
+The launch profile in `Properties/launchSettings.json` sets `Development` for
+local runs. Any other environment name fails fast with a clear startup error.
+Configuration sources are applied in this order, with later sources winning:
+
+1. The selected environment JSON file.
+2. User Secrets (Development only).
+3. Environment variables.
+4. Command-line arguments.
+
+Both files contain the same configuration keys and non-secret defaults. They
+use the same integrated-security connection string convention as the WinForms
+application, so no database password is stored in source control:
 
 ```json
 "ConnectionStrings": {
@@ -60,23 +79,43 @@ string convention as the WinForms application:
 }
 ```
 
-### Camera password (never committed)
+When SQL Server authentication or a different server is needed, supply the
+complete connection string through the environment instead of editing a
+committed JSON file. Environment variable names use `__` for section
+separators.
 
-The committed configuration has an empty `Camera:Password`. Supply the secret in
-one of these ways:
+### Secrets (never committed)
+
+The committed configuration has an empty `Camera:Password`. Supply the camera
+secret and any credential-bearing connection string through a secure provider.
+
+Development:
 
 ```powershell
 # User Secrets (recommended for local development)
 dotnet user-secrets set "Camera:Password" "your-camera-password" --project VehicleWeightMeasurementSystem.Web
 
-# Environment variable (recommended for a service / IIS)
-setx Camera__Password "your-camera-password"
+# Or override the connection string for SQL authentication
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Server=.;Database=VehicleWeightDB;User ID=your-user;Password=your-password;TrustServerCertificate=True;" --project VehicleWeightMeasurementSystem.Web
 ```
 
-An optional `appsettings.Local.json` is also supported and is git-ignored. The
-password is only used to build the RTSP URI on the server. It is not rendered in
-HTML, is not part of any HTTP response, and is not written to logs. RTSP
-credentials are URL-encoded (including `@`) with `Uri.EscapeDataString`.
+Production (environment variables, IIS application settings, or another host
+secret provider):
+
+```powershell
+$env:ConnectionStrings__DefaultConnection = "Server=.;Database=VehicleWeightDB;User ID=your-user;Password=your-password;TrustServerCertificate=True;"
+$env:Camera__Password = "your-camera-password"
+```
+
+Environment variables also work during local development and override both
+the JSON file and User Secrets. User Secrets is only loaded in Development;
+Production must provide its secrets through the host environment or another
+secure provider.
+
+The camera password is only used to build the RTSP URI on the server. It is
+not rendered in HTML, is not part of any HTTP response, and is not written to
+logs. RTSP credentials are URL-encoded (including `@`) with
+`Uri.EscapeDataString`.
 
 ### FFmpeg
 
@@ -100,16 +139,36 @@ Useful camera settings:
 | `Camera:MaxReconnectDelaySeconds` | `30` | capped exponential backoff |
 
 The HLS output is written to `App_Data/hls` under the content root and served
-through `/camera/hls/{name}` with path-traversal protection. The directory and
-`appsettings.Local.json` are git-ignored.
+through `/camera/hls/{name}` with path-traversal protection. The `App_Data`
+runtime directory is git-ignored.
 
 ## Run
+
+Development (launch profile sets `ASPNETCORE_ENVIRONMENT=Development`):
 
 ```powershell
 dotnet run --project VehicleWeightMeasurementSystem.Web
 ```
 
 The development profile listens on `http://localhost:5080`.
+
+Production (set secrets in the environment first as shown above):
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = "Production"
+dotnet run --project VehicleWeightMeasurementSystem.Web --no-launch-profile
+```
+
+To publish and run the published output:
+
+```powershell
+dotnet publish VehicleWeightMeasurementSystem.Web -c Release -o publish
+$env:ASPNETCORE_ENVIRONMENT = "Production"
+dotnet .\publish\VehicleWeightMeasurementSystem.Web.dll
+```
+
+Both `appsettings.json` and `appsettings.Production.json` are included in the
+publish output, and the same environment-based selection applies.
 
 ## HTTP endpoints
 
