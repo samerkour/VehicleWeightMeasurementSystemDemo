@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Serilog;
+using Serilog.Events;
 using VehicleWeightMeasurementSystem.Web.Camera;
 using VehicleWeightMeasurementSystem.Web.Data;
 using VehicleWeightMeasurementSystem.Web.Hubs;
@@ -12,6 +14,73 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
     .AddEnvironmentVariables();
+
+// Serilog writes the same application logs to a rolling file. The console
+// provider stays enabled, so logs are visible in both places.
+var logLevelSection = builder.Configuration.GetSection("Logging:LogLevel");
+var minimumLogLevel = ParseLogLevel(
+    builder.Configuration["Serilog:MinimumLevel"] ?? logLevelSection["Default"],
+    LogEventLevel.Information);
+var fileLogLevel = ParseLogLevel(
+    builder.Configuration["Serilog:FileLevel"],
+    LogEventLevel.Information);
+
+var configuredLogPath = builder.Configuration["Serilog:FilePath"];
+var logFilePath = string.IsNullOrWhiteSpace(configuredLogPath)
+    ? "logs/web-.log"
+    : configuredLogPath;
+
+var resolvedLogPath = Path.IsPathRooted(logFilePath)
+    ? logFilePath
+    : Path.Combine(builder.Environment.ContentRootPath, logFilePath);
+
+var logDirectory = Path.GetDirectoryName(resolvedLogPath);
+if (!string.IsNullOrWhiteSpace(logDirectory))
+{
+    Directory.CreateDirectory(logDirectory);
+}
+
+var retainedFileCount = Math.Max(
+    1,
+    builder.Configuration.GetValue<int?>("Serilog:RetainedFileCountLimit") ?? 14);
+var fileSizeLimitBytes = Math.Max(
+    1024 * 1024,
+    builder.Configuration.GetValue<long?>("Serilog:FileSizeLimitBytes") ?? 10 * 1024 * 1024);
+
+var loggerConfiguration = new LoggerConfiguration()
+    .MinimumLevel.Is(minimumLogLevel)
+    .MinimumLevel.Override("System", LogEventLevel.Warning)
+    .Enrich.FromLogContext();
+
+// Mirror the Logging:LogLevel per-category filters so noisy framework
+// categories (for example EF Core connection/query failures) stay out of the log.
+foreach (var category in logLevelSection.GetChildren())
+{
+    if (string.Equals(category.Key, "Default", StringComparison.OrdinalIgnoreCase))
+    {
+        continue;
+    }
+
+    if (TryParseLogLevel(category.Value, out var categoryLevel))
+    {
+        loggerConfiguration.MinimumLevel.Override(category.Key, categoryLevel);
+    }
+}
+
+Log.Logger = loggerConfiguration
+    .WriteTo.File(
+        resolvedLogPath,
+        rollingInterval: RollingInterval.Day,
+        retainedFileCountLimit: retainedFileCount,
+        fileSizeLimitBytes: fileSizeLimitBytes,
+        rollOnFileSizeLimit: true,
+        shared: true,
+        restrictedToMinimumLevel: fileLogLevel,
+        outputTemplate:
+        "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext}: {Message:lj}{NewLine}{Exception}")
+    .CreateLogger();
+
+builder.Logging.AddSerilog(Log.Logger, dispose: false);
 
 builder.Services.AddControllersWithViews();
 
@@ -82,4 +151,51 @@ app.MapControllerRoute(
 app.MapControllers();
 app.MapHub<VehicleMonitorHub>("/hubs/vehicles");
 
-app.Run();
+try
+{
+    app.Run();
+}
+catch (Exception exception)
+{
+    Log.Fatal(exception, "Web application terminated unexpectedly");
+}
+finally
+{
+    Log.CloseAndFlush();
+}
+
+static LogEventLevel ParseLogLevel(string? value, LogEventLevel fallback) =>
+    TryParseLogLevel(value, out var parsed) ? parsed : fallback;
+
+// appsettings.json uses Microsoft.Extensions.Logging level names ("Critical",
+// "Trace"), while Serilog uses "Fatal", "Verbose". Accept both.
+static bool TryParseLogLevel(string? value, out LogEventLevel level)
+{
+    level = LogEventLevel.Information;
+    if (string.IsNullOrWhiteSpace(value))
+    {
+        return false;
+    }
+
+    if (Enum.TryParse<LogEventLevel>(value, ignoreCase: true, out var serilogLevel))
+    {
+        level = serilogLevel;
+        return true;
+    }
+
+    if (Enum.TryParse<Microsoft.Extensions.Logging.LogLevel>(value, ignoreCase: true, out var microsoftLevel))
+    {
+        level = microsoftLevel switch
+        {
+            Microsoft.Extensions.Logging.LogLevel.Trace => LogEventLevel.Verbose,
+            Microsoft.Extensions.Logging.LogLevel.Debug => LogEventLevel.Debug,
+            Microsoft.Extensions.Logging.LogLevel.Information => LogEventLevel.Information,
+            Microsoft.Extensions.Logging.LogLevel.Warning => LogEventLevel.Warning,
+            Microsoft.Extensions.Logging.LogLevel.Error => LogEventLevel.Error,
+            _ => LogEventLevel.Fatal
+        };
+        return true;
+    }
+
+    return false;
+}
