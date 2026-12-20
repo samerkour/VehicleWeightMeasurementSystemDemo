@@ -1,7 +1,15 @@
 using System.Text.Json;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Events;
+using VehicleWeightMeasurementSystem.Web.Authentication;
 using VehicleWeightMeasurementSystem.Web.Camera;
 using VehicleWeightMeasurementSystem.Web.Data;
 using VehicleWeightMeasurementSystem.Web.Hubs;
@@ -42,6 +50,14 @@ else
 builder.Configuration
     .AddEnvironmentVariables()
     .AddCommandLine(args);
+
+// Authentication settings are read through IConfiguration into a strongly typed
+// options object. Production leaves these values empty so credentials must come
+// from environment variables or another secure provider.
+var authenticationSettings = builder.Configuration
+    .GetSection(AuthenticationSettings.SectionName)
+    .Get<AuthenticationSettings>() ?? new AuthenticationSettings();
+authenticationSettings.Validate();
 
 // Serilog writes the same application logs to a rolling file. The console
 // provider stays enabled, so logs are visible in both places.
@@ -110,7 +126,82 @@ Log.Logger = loggerConfiguration
 
 builder.Logging.AddSerilog(Log.Logger, dispose: false);
 
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllersWithViews(options =>
+{
+    // Validate the antiforgery token for every unsafe MVC request by default.
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+});
+
+builder.Services.AddSingleton<IPasswordHasher<object>>(_ => new PasswordHasher<object>());
+
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = ".VehicleWeightMeasurementSystem.Auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.IsEssential = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
+            ? CookieSecurePolicy.Always
+            : CookieSecurePolicy.SameAsRequest;
+        options.LoginPath = "/Account/Login";
+        options.AccessDeniedPath = "/Account/AccessDenied";
+        options.ReturnUrlParameter = "returnUrl";
+        options.ExpireTimeSpan = TimeSpan.FromMinutes(authenticationSettings.CookieExpirationMinutes);
+        options.SlidingExpiration = authenticationSettings.SlidingExpiration;
+        options.Events = new CookieAuthenticationEvents
+        {
+            OnRedirectToLogin = context =>
+                HandleAuthenticationRedirect(context, StatusCodes.Status401Unauthorized),
+            OnRedirectToAccessDenied = context =>
+                HandleAuthenticationRedirect(context, StatusCodes.Status403Forbidden)
+        };
+    });
+
+// Everything is authenticated by default. Only explicitly marked endpoints
+// (the Login page, AccessDenied, and the Error page) are anonymous.
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.Cookie.Name = ".VehicleWeightMeasurementSystem.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = builder.Environment.IsProduction()
+        ? CookieSecurePolicy.Always
+        : CookieSecurePolicy.SameAsRequest;
+});
+
+// A fixed window per client IP protects the Login POST endpoint from brute force.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(
+        AuthenticationDefaults.LoginRateLimitPolicy,
+        httpContext => RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = authenticationSettings.LoginAttemptsPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        await LoginRateLimitResponse.WriteAsync(context.HttpContext, cancellationToken);
+    };
+});
+
+builder.Services.Configure<AuthenticationSettings>(
+    builder.Configuration.GetSection(AuthenticationSettings.SectionName));
 
 builder.Services
     .AddSignalR(options =>
@@ -177,16 +268,20 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 app.MapControllers();
-app.MapHub<VehicleMonitorHub>("/hubs/vehicles");
+app.MapHub<VehicleMonitorHub>("/hubs/vehicles").RequireAuthorization();
 
 try
 {
@@ -203,6 +298,37 @@ finally
 
 static LogEventLevel ParseLogLevel(string? value, LogEventLevel fallback) =>
     TryParseLogLevel(value, out var parsed) ? parsed : fallback;
+
+// Browsers navigating to MVC pages are redirected to Login. API, SignalR and
+// camera data requests receive proper 401/403 status codes instead of HTML.
+static async Task HandleAuthenticationRedirect(
+    RedirectContext<CookieAuthenticationOptions> context,
+    int statusCode)
+{
+    if (IsDataEndpointRequest(context.Request))
+    {
+        context.Response.StatusCode = statusCode;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+        await context.Response.WriteAsync(
+            statusCode == StatusCodes.Status401Unauthorized
+                ? "{\"error\":\"Authentication required.\"}"
+                : "{\"error\":\"Access denied.\"}",
+            context.HttpContext.RequestAborted);
+        return;
+    }
+
+    context.Response.Redirect(context.RedirectUri);
+}
+
+static bool IsDataEndpointRequest(HttpRequest request) =>
+    request.Path.StartsWithSegments(new PathString("/api"), StringComparison.OrdinalIgnoreCase) ||
+    request.Path.StartsWithSegments(new PathString("/hubs"), StringComparison.OrdinalIgnoreCase) ||
+    request.Path.StartsWithSegments(new PathString("/camera"), StringComparison.OrdinalIgnoreCase) ||
+    string.Equals(
+        request.Headers["X-Requested-With"].ToString(),
+        "XMLHttpRequest",
+        StringComparison.OrdinalIgnoreCase);
 
 // appsettings.json uses Microsoft.Extensions.Logging level names ("Critical",
 // "Trace"), while Serilog uses "Fatal", "Verbose". Accept both.

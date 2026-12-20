@@ -117,6 +117,63 @@ not rendered in HTML, is not part of any HTTP response, and is not written to
 logs. RTSP credentials are URL-encoded (including `@`) with
 `Uri.EscapeDataString`.
 
+### Authentication
+
+The application uses ASP.NET Core cookie authentication. Every MVC page, API,
+SignalR hub and camera endpoint requires an authenticated user by default. Only
+`/Account/Login`, `/Account/AccessDenied`, `/Home/Error` and static assets are
+anonymous.
+
+Authentication is configured through the strongly typed `Authentication`
+section (read from `IConfiguration`):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Authentication:Username` | Development: `admin`; Production: empty | Login username |
+| `Authentication:PasswordHash` | Development: generated hash; Production: empty | ASP.NET Core Identity password hash (never plaintext) |
+| `Authentication:CookieExpirationMinutes` | `480` | Authentication ticket lifetime |
+| `Authentication:RememberMeDays` | `30` | Persistent cookie lifetime when **Remember Me** is checked |
+| `Authentication:SlidingExpiration` | `true` | Renew the ticket while the user is active |
+| `Authentication:LoginAttemptsPerMinute` | `5` | Per-IP login POST attempts allowed in a one-minute fixed window |
+
+Passwords are verified with `PasswordHasher<object>` against the configured
+hash. Usernames are trimmed, normalized with Unicode Form KC and compared
+case-insensitively. Credentials are never logged, echoed into the page, placed
+in URLs or stored in browser storage.
+
+The Development `appsettings.json` contains a development-only hash. Generate
+a new hash with `Microsoft.AspNetCore.Identity.PasswordHasher<object>` and set
+only the resulting hash in configuration. For shared Development environments,
+override it with User Secrets:
+
+```powershell
+dotnet user-secrets set "Authentication:Username" "your-username" --project VehicleWeightMeasurementSystem.Web
+dotnet user-secrets set "Authentication:PasswordHash" "GENERATED_PASSWORD_HASH" --project VehicleWeightMeasurementSystem.Web
+```
+
+Production `appsettings.Production.json` intentionally leaves `Username` and
+`PasswordHash` empty, so the app fails fast at startup until credentials are
+provided by the environment or another secure configuration provider:
+
+```powershell
+$env:Authentication__Username = "your-production-username"
+$env:Authentication__PasswordHash = "GENERATED_PASSWORD_HASH"
+```
+
+Security behavior:
+
+- Cookies are `HttpOnly` and `SameSite=Lax`; `Secure` is always set in
+  Production and follows the request scheme in Development.
+- Logout is a POST action protected by an antiforgery token and clears the
+  authentication cookie. All unsafe MVC requests validate antiforgery tokens
+  by default.
+- Unauthenticated MVC page requests redirect to `/Account/Login`. Requests to
+  `/api`, `/hubs`, `/camera` and AJAX requests receive `401` (or `403`) JSON
+  responses instead of HTML redirects.
+- Login POST is rate limited per client IP. Excess attempts receive HTTP `429`
+  with a Persian notice and `Retry-After: 60`.
+- Production enables HSTS and redirects HTTP requests to HTTPS.
+
 ### FFmpeg
 
 Browsers cannot play RTSP directly, so the server uses FFmpeg to produce HLS.
@@ -152,7 +209,8 @@ dotnet run --project VehicleWeightMeasurementSystem.Web
 
 The development profile listens on `http://localhost:5080`.
 
-Production (set secrets in the environment first as shown above):
+Production (set secrets in the environment first as shown above, including
+`Authentication__Username` and `Authentication__PasswordHash`):
 
 ```powershell
 $env:ASPNETCORE_ENVIRONMENT = "Production"
@@ -172,9 +230,18 @@ publish output, and the same environment-based selection applies.
 
 ## HTTP endpoints
 
+All endpoints below require authentication except the account pages marked
+anonymous. Data endpoints return `401`/`403` instead of redirecting to Login.
+
 | Endpoint | Purpose |
 | --- | --- |
+| `GET /Account/Login` | login page (anonymous) |
+| `POST /Account/Login` | sign in (anonymous, antiforgery + rate limited) |
+| `POST /Account/Logout` | sign out and clear the cookie (antiforgery protected) |
+| `GET /Account/AccessDenied` | access-denied page (anonymous) |
+| `GET /Home/Error` | generic error page (anonymous) |
 | `GET /` | dashboard |
+| `GET /Reports` | vehicle reports page |
 | `GET /hubs/vehicles` | SignalR hub (`Snapshot`, `VehiclesUpdated`, `StatusUpdated`) |
 | `GET /api/vehicles/latest?count=200` | current in-memory snapshot (fallback/initial load) |
 | `GET /api/vehicles/status` | database/polling health |

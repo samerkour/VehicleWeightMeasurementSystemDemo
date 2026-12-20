@@ -2,6 +2,8 @@
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
     var isDashboard = string.Equals(currentController, "Home", StringComparison.OrdinalIgnoreCase);
     var isReports = string.Equals(currentController, "Reports", StringComparison.OrdinalIgnoreCase);
+    var isAuthenticated = User.Identity?.IsAuthenticated == true;
+    var username = User.Identity?.Name;
 }
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -20,14 +22,27 @@
                 <span class="app-nav-logo" aria-hidden="true">⚖</span>
                 <span>سامانه توزین خودرو</span>
             </a>
-            <div class="app-nav-links">
-                <a class="app-nav-link @(isDashboard ? "active" : string.Empty)"
-                   asp-controller="Home" asp-action="Index"
-                   aria-current="@(isDashboard ? "page" : null)">پایش زنده</a>
-                <a class="app-nav-link @(isReports ? "active" : string.Empty)"
-                   asp-controller="Reports" asp-action="Index"
-                   aria-current="@(isReports ? "page" : null)">گزارش خودروها</a>
-            </div>
+            @if (isAuthenticated)
+            {
+                <div class="app-nav-links">
+                    <a class="app-nav-link @(isDashboard ? "active" : string.Empty)"
+                       asp-controller="Home" asp-action="Index"
+                       aria-current="@(isDashboard ? "page" : null)">پایش زنده</a>
+                    <a class="app-nav-link @(isReports ? "active" : string.Empty)"
+                       asp-controller="Reports" asp-action="Index"
+                       aria-current="@(isReports ? "page" : null)">گزارش خودروها</a>
+                </div>
+                <div class="app-nav-account">
+                    <span class="app-nav-user" title="کاربر وارد شده">
+                        <span class="app-nav-user-icon" aria-hidden="true">👤</span>
+                        <span class="app-nav-username" dir="auto">@username</span>
+                    </span>
+                    <form asp-controller="Account" asp-action="Logout" method="post" class="app-nav-logout-form">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="app-nav-logout">خروج</button>
+                    </form>
+                </div>
+            }
         </div>
     </nav>
 

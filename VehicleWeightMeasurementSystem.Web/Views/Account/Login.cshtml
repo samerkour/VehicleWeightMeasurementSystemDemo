@@ -1,0 +1,78 @@
+@model LoginViewModel
+
+@{
+    ViewData["Title"] = "ورود";
+    Layout = "_AuthLayout";
+}
+
+<main class="auth-page">
+    <section class="auth-card" aria-labelledby="login-title">
+        <div class="auth-brand">
+            <span class="auth-logo" aria-hidden="true">⚖</span>
+            <div>
+                <span class="auth-eyebrow">سامانه توزین خودرو</span>
+                <h1 id="login-title">ورود به سامانه</h1>
+            </div>
+        </div>
+
+        <p class="auth-intro">
+            برای مشاهده پایش زنده و گزارش خودروها، نام کاربری و رمز عبور خود را وارد کنید.
+        </p>
+
+        <form asp-controller="Account" asp-action="Login" method="post"
+              class="auth-form" asp-antiforgery="true">
+            <input type="hidden" asp-for="ReturnUrl" />
+
+            <div asp-validation-summary="ModelOnly" class="auth-alert" role="alert"></div>
+
+            <div class="auth-field">
+                <label asp-for="Username">نام کاربری</label>
+                <input asp-for="Username"
+                       class="auth-input"
+                       dir="ltr"
+                       autocomplete="username"
+                       autocapitalize="none"
+                       spellcheck="false"
+                       autofocus />
+                <span asp-validation-for="Username" class="auth-field-error"></span>
+            </div>
+
+            <div class="auth-field">
+                <label asp-for="Password">رمز عبور</label>
+                <div class="auth-input-wrap">
+                    <input asp-for="Password"
+                           class="auth-input"
+                           dir="ltr"
+                           autocomplete="current-password"
+                           spellcheck="false" />
+                    <button type="button"
+                            class="auth-password-toggle"
+                            data-password-toggle
+                            aria-controls="Password"
+                            aria-pressed="false">
+                        نمایش
+                    </button>
+                </div>
+                <span asp-validation-for="Password" class="auth-field-error"></span>
+            </div>
+
+            <label class="auth-check">
+                <input asp-for="RememberMe" />
+                <span>مرا به خاطر بسپار</span>
+            </label>
+
+            <button type="submit" class="auth-submit">
+                <span>ورود</span>
+                <span aria-hidden="true">←</span>
+            </button>
+        </form>
+
+        <p class="auth-footer">
+            دسترسی به این سامانه فقط برای کاربران مجاز است.
+        </p>
+    </section>
+</main>
+
+@section Scripts {
+    <script src="~/js/login.js" asp-append-version="true"></script>
+}
