@@ -26,9 +26,9 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
         public bool SpeedViolation { get; init; }
 
         /// <summary>
-        /// آیا وزن طبق قاعدهٔ تخلف وزن است؟ برای خودروی سنگین: بیش از ۱۱۰٪ وزن مجاز؛
-        /// برای اتوبوس: علاوه بر آن، بیش از ۲۰٬۰۰۰ کیلوگرم. خودروی سبک و سایر کلاس‌ها
-        /// به‌محض عبور از وزن مجاز کلاس، تخلف وزن می‌گیرند.
+        /// آیا وزن طبق قاعدهٔ تخلف وزن است؟ برای خودروی سنگین (کلاس ۴ تا ۱۴،
+        /// شامل اتوبوس‌های کلاس ۵ و ۶): بیش از ۱۱۰٪ وزن مجاز؛ خودروی سبک و
+        /// سایر کلاس‌ها به‌محض عبور از وزن مجاز کلاس، تخلف وزن می‌گیرند.
         /// </summary>
         public bool WeightViolation { get; init; }
 
@@ -82,9 +82,6 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
         /// <summary>کلاس ۶ = اتوبوس ۳ محور.</summary>
         public const int BusThreeAxleClass = 6;
 
-        /// <summary>حداقل وزن ناخالص اتوبوس برای ثبت تخلف وزن (kg)؛ آستانهٔ ۲۰٬۰۰۰ سخت‌گیرانه است.</summary>
-        public const decimal BusMinimumGrossWeightKg = 20_000m;
-
         /// <summary>آستانهٔ تخلف وزن: باید بیش از ۱۱۰٪ وزن مجاز کلاس باشد (خود ۱۱۰٪ تخلف نیست).</summary>
         public const decimal WeightViolationFactor = 1.10m;
 
@@ -134,9 +131,9 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
 
         /// <summary>
         /// قاعدهٔ تخلف وزن:
-        /// خودروی سنگین (کلاس ۴ تا ۱۴) با عبور از ۱۱۰٪ وزن مجاز؛
-        /// اتوبوس (کلاس ۵ و ۶) علاوه بر آن باید از ۲۰٬۰۰۰ کیلوگرم سنگین‌تر باشد؛
-        /// خودروی سبک (کلاس ۱ تا ۳) و سایر کلاس‌ها با عبور از وزن مجاز کلاس.
+        /// خودروی سنگین (کلاس ۴ تا ۱۴، شامل اتوبوس‌های کلاس ۵ و ۶) با عبور از
+        /// ۱۱۰٪ وزن مجاز؛ خودروی سبک (کلاس ۱ تا ۳) و سایر کلاس‌ها با عبور از
+        /// وزن مجاز کلاس. آستانهٔ ۱۱۰٪ سخت‌گیرانه است و خودِ ۱۱۰٪ تخلف نیست.
         /// </summary>
         private static bool IsWeightViolation(int vehicleClass, double weightKg, double standardWeightKg)
         {
@@ -146,13 +143,7 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
             if (vehicleClass < HeavyVehicleClassMin || vehicleClass > HeavyVehicleClassMax)
                 return measuredGrossWeight > standardWeight;
 
-            if (measuredGrossWeight <= standardWeight * WeightViolationFactor)
-                return false;
-
-            if (vehicleClass is BusTwoAxleClass or BusThreeAxleClass)
-                return measuredGrossWeight > BusMinimumGrossWeightKg;
-
-            return true;
+            return measuredGrossWeight > standardWeight * WeightViolationFactor;
         }
 
         /// <inheritdoc />
