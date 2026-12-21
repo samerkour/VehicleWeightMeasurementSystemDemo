@@ -225,7 +225,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
         "ConnectionStrings__DefaultConnection environment variable.");
 }
 
-var commandTimeoutSeconds = builder.Configuration.GetValue<int?>("Monitoring:CommandTimeoutSeconds") ?? 15;
+var commandTimeoutSeconds = builder.Configuration.GetValue<int?>("Monitoring:CommandTimeoutSeconds") ?? 60;
 
 builder.Services.AddDbContextFactory<MonitoringDbContext>(options =>
 {

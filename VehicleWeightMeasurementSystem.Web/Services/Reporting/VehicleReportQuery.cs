@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using VehicleWeightMeasurementSystem.Web.Data;
@@ -39,6 +40,10 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
 
     private static readonly MethodInfo StringConcatMethod =
         typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(string), typeof(string) })!;
+
+    private static readonly StringComparer SqlStringComparer =
+        CultureInfo.GetCultureInfo("ar-SA").CompareInfo.GetStringComparer(
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreWidth);
 
     // Keep the SQL normalization equivalent to PersianPlateHelper and the
     // dashboard JavaScript. Only characters that can exist in the stored plate
@@ -80,6 +85,7 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
         var (speedToken, weightToken) = GetViolationTokens();
 
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        ApplyCommandTimeout(db);
 
         var vehicles = ApplyFilters(
             db.Vehicles.AsNoTracking(),
@@ -145,33 +151,24 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
         var (speedToken, weightToken) = GetViolationTokens();
 
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        ApplyCommandTimeout(db);
         var vehicles = ApplyFilters(
             db.Vehicles.AsNoTracking(),
             parameters.Filter,
             speedToken,
             weightToken);
 
-        var totalCount = await vehicles.CountAsync(cancellationToken);
-        if (totalCount == 0)
-        {
-            return Array.Empty<VehicleReportRow>();
-        }
-
         var maxExportRows = _options.MaxExportRows > 0 ? _options.MaxExportRows : 250_000;
-        if (totalCount > maxExportRows)
-        {
-            var totalText = PersianDateHelper.ToPersianDigits(
-                totalCount.ToString("N0", CultureInfo.InvariantCulture));
-            var maxText = PersianDateHelper.ToPersianDigits(
-                maxExportRows.ToString("N0", CultureInfo.InvariantCulture));
-            throw new ReportValidationException(
-                $"تعداد رکوردهای خروجی ({totalText}) بیشتر از حد مجاز ({maxText}) است؛ فیلترها را محدودتر کنید.");
-        }
-
+        var fetchLimit = maxExportRows < int.MaxValue ? maxExportRows + 1 : maxExportRows;
         var joined = JoinLines(vehicles, db);
-        var ordered = ApplyOrdering(joined, parameters, speedToken, weightToken);
 
-        var rows = await ordered
+        // Export already materializes every matching row for ClosedXML. Fetch
+        // without a SQL sort so SQL Server does not need a large sort memory
+        // grant/tempdb work on slow storage, then sort in memory with the same
+        // ordering rules used by the paged report query. Fetching up to
+        // MaxExportRows + 1 rows also avoids a separate COUNT scan before the
+        // real export scan on slow storage.
+        var rows = await joined
             .Select(x => new VehicleReportRow
             {
                 Id = x.Vehicle.Id,
@@ -189,15 +186,34 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
                 CrimeCodes = x.Vehicle.CrimeCodes,
                 PlateConfidence = x.Vehicle.PlateConfidence
             })
+            .Take(fetchLimit)
             .ToListAsync(cancellationToken);
 
+        if (rows.Count > maxExportRows)
+        {
+            var totalCount = await vehicles.CountAsync(cancellationToken);
+            var totalText = PersianDateHelper.ToPersianDigits(
+                totalCount.ToString("N0", CultureInfo.InvariantCulture));
+            var maxText = PersianDateHelper.ToPersianDigits(
+                maxExportRows.ToString("N0", CultureInfo.InvariantCulture));
+            throw new ReportValidationException(
+                $"تعداد رکوردهای خروجی ({totalText}) بیشتر از حد مجاز ({maxText}) است؛ فیلترها را محدودتر کنید.");
+        }
+
+        if (rows.Count == 0)
+        {
+            return Array.Empty<VehicleReportRow>();
+        }
+
         EnrichRows(rows);
+        SortExportRows(rows, parameters);
         return rows;
     }
 
     public async Task<IReadOnlyList<LineOption>> GetLinesAsync(CancellationToken cancellationToken)
     {
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        ApplyCommandTimeout(db);
         return await db.Lines.AsNoTracking()
             .OrderBy(line => line.LineName)
             .ThenBy(line => line.Id)
@@ -214,6 +230,120 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
     private (string SpeedToken, string WeightToken) GetViolationTokens() =>
         (_codes.CrimeCodeSpeedViolation.ToString(CultureInfo.InvariantCulture),
          _codes.CrimeCodeWeightViolation.ToString(CultureInfo.InvariantCulture));
+
+    private void ApplyCommandTimeout(MonitoringDbContext db)
+    {
+        var seconds = _options.CommandTimeoutSeconds > 0 ? _options.CommandTimeoutSeconds : 180;
+        db.Database.SetCommandTimeout(seconds);
+    }
+
+    private static void SortExportRows(
+        List<VehicleReportRow> rows,
+        VehicleReportQueryParameters parameters)
+    {
+        if (rows.Count < 2)
+        {
+            return;
+        }
+
+        Dictionary<VehicleReportRow, string>? plateSortKeys = null;
+        if (parameters.Sort == "plate")
+        {
+            plateSortKeys = new Dictionary<VehicleReportRow, string>(
+                rows.Count,
+                ReferenceEqualityComparer.Instance);
+            foreach (var row in rows)
+            {
+                plateSortKeys[row] = BuildPlateSortKey(row.PlateNumber);
+            }
+        }
+
+        var descending = parameters.Descending;
+        Comparison<VehicleReportRow> comparison = parameters.Sort switch
+        {
+            "plate" => (left, right) =>
+                CompareSqlString(plateSortKeys![left], plateSortKeys[right]),
+            "line" => (left, right) => CompareSqlString(left.LineName, right.LineName),
+            "speed" => (left, right) => CompareNullable(left.Speed, right.Speed),
+            "averageSpeed" => (left, right) => CompareNullable(left.AverageSpeed, right.AverageSpeed),
+            "grossWeight" => (left, right) => CompareNullable(left.GrossWeight, right.GrossWeight),
+            "allowedWeight" => (left, right) => CompareNullable(left.AllowedWeight, right.AllowedWeight),
+            "overWeight" => (left, right) => left.OverWeight.CompareTo(right.OverWeight),
+            "axleCount" => (left, right) => CompareNullable(left.AxleCount, right.AxleCount),
+            "vehicleClass" => (left, right) => CompareNullable(left.VehicleClass, right.VehicleClass),
+            "crimeCodes" => (left, right) => CompareSqlString(left.CrimeCodes, right.CrimeCodes),
+            "violation" => (left, right) =>
+                GetViolationRank(left).CompareTo(GetViolationRank(right)),
+            _ => (left, right) => left.Timestamp.CompareTo(right.Timestamp)
+        };
+
+        rows.Sort((left, right) =>
+        {
+            var result = comparison(left, right);
+            if (result == 0)
+            {
+                result = left.Id.CompareTo(right.Id);
+            }
+
+            return descending ? -result : result;
+        });
+    }
+
+    private static int CompareNullable<T>(T? left, T? right)
+        where T : struct, IComparable<T>
+    {
+        if (!left.HasValue)
+        {
+            return right.HasValue ? -1 : 0;
+        }
+
+        if (!right.HasValue)
+        {
+            return 1;
+        }
+
+        return left.Value.CompareTo(right.Value);
+    }
+
+    private static int CompareSqlString(string? left, string? right)
+    {
+        if (left is null)
+        {
+            return right is null ? 0 : -1;
+        }
+
+        if (right is null)
+        {
+            return 1;
+        }
+
+        return SqlStringComparer.Compare(left, right);
+    }
+
+    private static string BuildPlateSortKey(string? plateNumber)
+    {
+        var normalized = PersianPlateHelper.NormalizeSearchCharacters(plateNumber);
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (character is ' ' or '\t' or '\r' or '\n' or '\u00A0' or '\f' or '\v')
+            {
+                continue;
+            }
+
+            builder.Append(character);
+        }
+
+        return builder.ToString();
+    }
+
+    private static int GetViolationRank(VehicleReportRow row) =>
+        (row.SpeedViolation ? 2 : 0) + (row.WeightViolation ? 1 : 0);
 
     private void EnrichRows(List<VehicleReportRow> rows)
     {

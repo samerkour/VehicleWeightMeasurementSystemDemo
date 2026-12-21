@@ -129,8 +129,8 @@ section (read from `IConfiguration`):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `Authentication:Username` | Development: `admin`; Production: empty | Login username |
-| `Authentication:PasswordHash` | Development: generated hash; Production: empty | ASP.NET Core Identity password hash (never plaintext) |
+| `Authentication:Username` | `Police` in both JSON files | Login username |
+| `Authentication:PasswordHash` | Identity hash in both JSON files (never plaintext) | ASP.NET Core Identity password hash |
 | `Authentication:CookieExpirationMinutes` | `480` | Authentication ticket lifetime |
 | `Authentication:RememberMeDays` | `30` | Persistent cookie lifetime when **Remember Me** is checked |
 | `Authentication:SlidingExpiration` | `true` | Renew the ticket while the user is active |
@@ -141,19 +141,16 @@ hash. Usernames are trimmed, normalized with Unicode Form KC and compared
 case-insensitively. Credentials are never logged, echoed into the page, placed
 in URLs or stored in browser storage.
 
-The Development `appsettings.json` contains a development-only hash. Generate
-a new hash with `Microsoft.AspNetCore.Identity.PasswordHasher<object>` and set
-only the resulting hash in configuration. For shared Development environments,
-override it with User Secrets:
+Both `appsettings.json` and `appsettings.Production.json` include the local
+deployment username and an Identity password hash (never plaintext). Generate
+a new hash with `Microsoft.AspNetCore.Identity.PasswordHasher<object>` and
+override the credentials through User Secrets in Development or environment
+variables/another secret provider in Production:
 
 ```powershell
 dotnet user-secrets set "Authentication:Username" "your-username" --project VehicleWeightMeasurementSystem.Web
 dotnet user-secrets set "Authentication:PasswordHash" "GENERATED_PASSWORD_HASH" --project VehicleWeightMeasurementSystem.Web
 ```
-
-Production `appsettings.Production.json` intentionally leaves `Username` and
-`PasswordHash` empty, so the app fails fast at startup until credentials are
-provided by the environment or another secure configuration provider:
 
 ```powershell
 $env:Authentication__Username = "your-production-username"
@@ -173,6 +170,21 @@ Security behavior:
 - Login POST is rate limited per client IP. Excess attempts receive HTTP `429`
   with a Persian notice and `Retry-After: 60`.
 - Production enables HSTS and redirects HTTP requests to HTTPS.
+
+### Query timeouts and report export
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Monitoring:CommandTimeoutSeconds` | `60` | Timeout for live dashboard polling queries |
+| `Reporting:CommandTimeoutSeconds` | `180` | Timeout for report search, export and line lookups |
+| `Reporting:MaxExportRows` | `250000` | Maximum number of rows allowed in one Excel export |
+
+Reports are read-only. Paged report results are filtered, sorted and paginated
+by SQL Server. Excel exports fetch at most `MaxExportRows + 1` filtered rows
+without a SQL `ORDER BY` and apply the same ordering in memory, so SQL Server
+does not need a large sort memory grant while generating the workbook. Exports
+with more than `MaxExportRows` matching rows are rejected with a validation
+message.
 
 ### FFmpeg
 

@@ -14,6 +14,12 @@ public sealed class ReportingOptions
 
     public int MaxExportRows { get; set; } = 250_000;
 
+    /// <summary>
+    /// SQL command timeout for report queries. Reports scan/aggregate more rows
+    /// than the live dashboard and need a larger allowance on slow storage.
+    /// </summary>
+    public int CommandTimeoutSeconds { get; set; } = 180;
+
     public IReadOnlyList<int> GetNormalizedPageSizes()
     {
         var sizes = (AllowedPageSizes ?? Array.Empty<int>())

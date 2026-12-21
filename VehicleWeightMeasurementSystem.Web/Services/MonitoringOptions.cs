@@ -23,5 +23,5 @@ public sealed class MonitoringOptions
     /// <summary>In-memory fingerprint cache size used for update detection.</summary>
     public int CacheCapacity { get; set; } = 1500;
 
-    public int CommandTimeoutSeconds { get; set; } = 15;
+    public int CommandTimeoutSeconds { get; set; } = 60;
 }
