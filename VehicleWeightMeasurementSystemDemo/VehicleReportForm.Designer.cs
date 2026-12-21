@@ -50,8 +50,8 @@ namespace VehicleWeightMeasurementSystemDemo
             nudMinWeight = new NumericUpDown();
             txtPlate = new TextBox();
             cmbLine = new ComboBox();
-            dtTo = new VehicleWeightMeasurementSystemDemo.Controls.JalaliDateTimePicker();
-            dtFrom = new VehicleWeightMeasurementSystemDemo.Controls.JalaliDateTimePicker();
+            dtTo = new ModernPersianDateTimePicker.ModernPersianDateTimePicker();
+            dtFrom = new ModernPersianDateTimePicker.ModernPersianDateTimePicker();
             dgvVehicles = new DataGridView();
             _btnPrev = new Button();
             _btnFirst = new Button();
@@ -240,12 +240,14 @@ namespace VehicleWeightMeasurementSystemDemo
             dtTo.BorderStyle = BorderStyle.FixedSingle;
             dtTo.Location = new Point(602, 38);
             dtTo.Margin = new Padding(3, 4, 3, 4);
-            dtTo.MinimumSize = new Size(150, 28);
             dtTo.Name = "dtTo";
             dtTo.RightToLeft = RightToLeft.Yes;
-            dtTo.Size = new Size(250, 29);
+            dtTo.ShowSeconds = false;
+            dtTo.ShowTime = true;
+            dtTo.Size = new Size(320, 40);
             dtTo.TabIndex = 1;
-            dtTo.ValueNullable = new DateTime(2026, 8, 5, 13, 54, 35, 72);
+            dtTo.UsePersianDigits = true;
+            dtTo.Value = new DateTime(2026, 8, 5, 13, 54, 0);
             // 
             // dtFrom
             // 
@@ -253,12 +255,14 @@ namespace VehicleWeightMeasurementSystemDemo
             dtFrom.BorderStyle = BorderStyle.FixedSingle;
             dtFrom.Location = new Point(167, 38);
             dtFrom.Margin = new Padding(3, 4, 3, 4);
-            dtFrom.MinimumSize = new Size(150, 28);
             dtFrom.Name = "dtFrom";
             dtFrom.RightToLeft = RightToLeft.Yes;
-            dtFrom.Size = new Size(250, 29);
+            dtFrom.ShowSeconds = false;
+            dtFrom.ShowTime = true;
+            dtFrom.Size = new Size(320, 40);
             dtFrom.TabIndex = 0;
-            dtFrom.ValueNullable = new DateTime(2026, 8, 5, 13, 54, 35, 82);
+            dtFrom.UsePersianDigits = true;
+            dtFrom.Value = new DateTime(2026, 8, 5, 13, 54, 0);
             // 
             // dgvVehicles
             // 
@@ -412,8 +416,8 @@ namespace VehicleWeightMeasurementSystemDemo
         private GroupBox grpFilters;
         private TextBox txtPlate;
         private ComboBox cmbLine;
-        private VehicleWeightMeasurementSystemDemo.Controls.JalaliDateTimePicker dtTo;
-        private VehicleWeightMeasurementSystemDemo.Controls.JalaliDateTimePicker dtFrom;
+        private ModernPersianDateTimePicker.ModernPersianDateTimePicker dtTo;
+        private ModernPersianDateTimePicker.ModernPersianDateTimePicker dtFrom;
         private CheckBox chkOverweight;
         private CheckBox chkPlateImage;
         private CheckBox chkHasPlate;

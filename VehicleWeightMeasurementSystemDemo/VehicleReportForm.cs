@@ -397,9 +397,42 @@ namespace VehicleWeightMeasurementSystemDemo
             button.Cursor = Cursors.Hand;
         }
 
+        /// <summary>
+        /// Validates that the selected From/To range is not inverted. The picker's
+        /// Value is already a Gregorian DateTime with DateTimeKind.Unspecified, so it
+        /// is passed to SQL without any timezone conversion.
+        /// </summary>
+        internal static bool TryValidateDateRange(DateTime from, DateTime to, out string error)
+        {
+            if (from <= to)
+            {
+                error = string.Empty;
+                return true;
+            }
+
+            error = "The From date/time cannot be later than the To date/time.";
+            return false;
+        }
+
+        private bool TryGetDateRange(out DateTime from, out DateTime to)
+        {
+            from = DateTime.SpecifyKind(dtFrom.Value, DateTimeKind.Unspecified);
+            to = DateTime.SpecifyKind(dtTo.Value, DateTimeKind.Unspecified);
+
+            if (TryValidateDateRange(from, to, out string error))
+                return true;
+
+            MessageBox.Show(this, error, "Invalid Date Range",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+
 
         private async void btnSearch_Click(object sender, EventArgs e)
         {
+            if (!TryGetDateRange(out _, out _))
+                return;
+
             _currentPage = 1;
             _totalCount = 0;
 
@@ -453,6 +486,7 @@ namespace VehicleWeightMeasurementSystemDemo
         {
 
             if (_loading) return;
+            if (!TryGetDateRange(out var from, out var to)) return;
             _loading = true;
             btnExcel.Enabled = false;
             UseWaitCursor = true;
@@ -460,7 +494,7 @@ namespace VehicleWeightMeasurementSystemDemo
             try
             {
                 var result = await _repo.SearchAsync(
-                dtFrom.Value, dtTo.Value, cmbLine.SelectedItem as int?,
+                from, to, cmbLine.SelectedItem as int?,
                 txtPlate.Text, (double)nudMinWeight.Value,
                 (double)nudMaxWeight.Value, chkOverweight.Checked,
                 page: 1, pageSize: int.MaxValue, hasPlate: chkHasPlate.Checked);
@@ -737,6 +771,7 @@ namespace VehicleWeightMeasurementSystemDemo
         private async Task LoadPageAsync()
         {
             if (_loading) return;
+            if (!TryGetDateRange(out var from, out var to)) return;
             _loading = true;
             //SetPagerEnabled(false);
             UseWaitCursor = true;
@@ -744,8 +779,8 @@ namespace VehicleWeightMeasurementSystemDemo
             try
             {
                 var (items, total) = await _repo.SearchAsync(
-                    dtFrom.Value,
-                    dtTo.Value,
+                    from,
+                    to,
                     cmbLine.SelectedItem as int?,
                     txtPlate.Text,
                     (double)nudMinWeight.Value,
