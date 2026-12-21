@@ -1,4 +1,5 @@
-﻿using VehicleWeightMeasurementSystemDemo.Theming;
+﻿using VehicleWeightMeasurementSystemDemo.Controls;
+using VehicleWeightMeasurementSystemDemo.Theming;
 
 namespace VehicleWeightMeasurementSystemDemo
 {
@@ -48,7 +49,7 @@ namespace VehicleWeightMeasurementSystemDemo
             chkHasPlate = new CheckBox();
             nudMaxWeight = new NumericUpDown();
             nudMinWeight = new NumericUpDown();
-            txtPlate = new TextBox();
+            txtPlate = new IranianPlateInput();
             cmbLine = new ComboBox();
             dtTo = new ModernPersianDateTimePicker.ModernPersianDateTimePicker();
             dtFrom = new ModernPersianDateTimePicker.ModernPersianDateTimePicker();
@@ -58,7 +59,7 @@ namespace VehicleWeightMeasurementSystemDemo
             _btnNext = new Button();
             _btnLast = new Button();
             _cmbPageSize = new ComboBox();
-            _pager = new FlowLayoutPanel();
+            _pager = new Panel();
             _lblPageInfo = new Label();
             grpFilters.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)nudMaxWeight).BeginInit();
@@ -70,6 +71,7 @@ namespace VehicleWeightMeasurementSystemDemo
             // grpFilters
             // 
             grpFilters.BackColor = Color.White;
+            grpFilters.RightToLeft = RightToLeft.Yes;
             grpFilters.Controls.Add(maxWeightLabel);
             grpFilters.Controls.Add(minWeightLabel);
             grpFilters.Controls.Add(plateLabel);
@@ -88,7 +90,7 @@ namespace VehicleWeightMeasurementSystemDemo
             grpFilters.Controls.Add(dtTo);
             grpFilters.Controls.Add(dtFrom);
             grpFilters.Dock = DockStyle.Top;
-            grpFilters.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            grpFilters.Font = new Font("Tahoma", 10F, FontStyle.Bold);
             grpFilters.ForeColor = Color.FromArgb(30, 30, 30);
             grpFilters.Location = new Point(12, 12);
             grpFilters.Name = "grpFilters";
@@ -96,141 +98,148 @@ namespace VehicleWeightMeasurementSystemDemo
             grpFilters.Size = new Size(987, 300);
             grpFilters.TabIndex = 0;
             grpFilters.TabStop = false;
-            grpFilters.Text = "Filters";
+            grpFilters.Text = "فیلترها";
             // 
             // maxWeightLabel
             // 
-            maxWeightLabel.AutoSize = true;
-            maxWeightLabel.Location = new Point(501, 134);
+            maxWeightLabel.AutoSize = false;
+            maxWeightLabel.Location = new Point(397, 142);
             maxWeightLabel.Name = "maxWeightLabel";
-            maxWeightLabel.Size = new Size(94, 20);
+            maxWeightLabel.Size = new Size(84, 24);
             maxWeightLabel.TabIndex = 14;
-            maxWeightLabel.Text = "Max Weight";
+            maxWeightLabel.Text = "حداکثر وزن";
             // 
             // minWeightLabel
             // 
-            minWeightLabel.AutoSize = true;
-            minWeightLabel.Location = new Point(64, 148);
+            minWeightLabel.AutoSize = false;
+            minWeightLabel.Location = new Point(888, 142);
             minWeightLabel.Name = "minWeightLabel";
-            minWeightLabel.Size = new Size(91, 20);
+            minWeightLabel.Size = new Size(84, 24);
             minWeightLabel.TabIndex = 13;
-            minWeightLabel.Text = "Min Weight";
+            minWeightLabel.Text = "حداقل وزن";
             // 
             // plateLabel
             // 
-            plateLabel.AutoSize = true;
-            plateLabel.Location = new Point(501, 85);
+            plateLabel.AutoSize = false;
+            plateLabel.Location = new Point(397, 95);
             plateLabel.Name = "plateLabel";
-            plateLabel.Size = new Size(44, 20);
+            plateLabel.Size = new Size(84, 24);
             plateLabel.TabIndex = 12;
-            plateLabel.Text = "Plate";
+            plateLabel.Text = "شماره پلاک";
             // 
             // lineLabel
             // 
-            lineLabel.AutoSize = true;
-            lineLabel.Location = new Point(64, 85);
+            lineLabel.AutoSize = false;
+            lineLabel.Location = new Point(888, 95);
             lineLabel.Name = "lineLabel";
-            lineLabel.Size = new Size(38, 20);
+            lineLabel.Size = new Size(84, 24);
             lineLabel.TabIndex = 11;
-            lineLabel.Text = "Line";
+            lineLabel.Text = "خط";
             // 
             // toLabel
             // 
-            toLabel.AutoSize = true;
-            toLabel.Location = new Point(501, 43);
+            toLabel.AutoSize = false;
+            toLabel.Location = new Point(397, 46);
             toLabel.Name = "toLabel";
-            toLabel.Size = new Size(26, 20);
+            toLabel.Size = new Size(84, 24);
             toLabel.TabIndex = 10;
-            toLabel.Text = "To";
+            toLabel.Text = "تا تاریخ";
             // 
             // fromLabel
             // 
-            fromLabel.AutoSize = true;
-            fromLabel.Location = new Point(64, 37);
+            fromLabel.AutoSize = false;
+            fromLabel.Location = new Point(888, 46);
             fromLabel.Name = "fromLabel";
-            fromLabel.Size = new Size(46, 20);
+            fromLabel.Size = new Size(84, 24);
             fromLabel.TabIndex = 9;
-            fromLabel.Text = "From";
+            fromLabel.Text = "از تاریخ";
             // 
             // btnExcel
             // 
-            btnExcel.Location = new Point(602, 242);
+            btnExcel.Location = new Point(334, 236);
             btnExcel.Name = "btnExcel";
-            btnExcel.Size = new Size(137, 29);
-            btnExcel.TabIndex = 8;
-            btnExcel.Text = "Export Excel";
+            btnExcel.Size = new Size(150, 34);
+            btnExcel.TabIndex = 10;
+            btnExcel.Text = "خروجی اکسل";
             btnExcel.UseVisualStyleBackColor = true;
             btnExcel.Click += btnExcel_Click;
             // 
             // btnSearch
             // 
-            btnSearch.Location = new Point(167, 242);
+            btnSearch.Location = new Point(502, 236);
             btnSearch.Name = "btnSearch";
-            btnSearch.Size = new Size(137, 29);
-            btnSearch.TabIndex = 7;
-            btnSearch.Text = "Search";
+            btnSearch.Size = new Size(150, 34);
+            btnSearch.TabIndex = 9;
+            btnSearch.Text = "جستجو";
             btnSearch.UseVisualStyleBackColor = true;
             btnSearch.Click += btnSearch_Click;
             // 
             // chkOverweight
             // 
             chkOverweight.AutoSize = true;
-            chkOverweight.Location = new Point(167, 190);
+            chkOverweight.Location = new Point(645, 184);
             chkOverweight.Name = "chkOverweight";
             chkOverweight.Size = new Size(173, 24);
             chkOverweight.TabIndex = 6;
-            chkOverweight.Text = "Overweight Vehicles";
+            chkOverweight.Text = "خودروهای اضافه‌بار";
             chkOverweight.UseVisualStyleBackColor = true;
             // 
             // chkPlateImage
             // 
             chkPlateImage.AutoSize = true;
-            chkPlateImage.Location = new Point(385, 190);
+            chkPlateImage.Location = new Point(415, 184);
             chkPlateImage.Name = "chkPlateImage";
             chkPlateImage.Size = new Size(229, 24);
-            chkPlateImage.TabIndex = 15;
-            chkPlateImage.Text = "Include\\Exclude Plate Image";
+            chkPlateImage.TabIndex = 7;
+            chkPlateImage.Text = "نمایش تصویر پلاک";
             chkPlateImage.UseVisualStyleBackColor = true;
             // 
             // chkHasPlate
             // 
             chkHasPlate.AutoSize = true;
-            chkHasPlate.Location = new Point(659, 190);
+            chkHasPlate.Location = new Point(190, 184);
             chkHasPlate.Name = "chkHasPlate";
             chkHasPlate.Size = new Size(192, 24);
-            chkHasPlate.TabIndex = 16;
-            chkHasPlate.Text = "Has Plate Vehicles Only";
+            chkHasPlate.TabIndex = 8;
+            chkHasPlate.Text = "فقط خودروهای دارای پلاک";
             chkHasPlate.UseVisualStyleBackColor = true;
             // 
             // nudMaxWeight
             // 
-            nudMaxWeight.Location = new Point(602, 127);
+            nudMaxWeight.Location = new Point(207, 140);
+            nudMaxWeight.Maximum = new decimal(new int[] { 1000000, 0, 0, 0 });
             nudMaxWeight.Name = "nudMaxWeight";
-            nudMaxWeight.Size = new Size(150, 27);
+            nudMaxWeight.Size = new Size(180, 28);
             nudMaxWeight.TabIndex = 5;
+            nudMaxWeight.ThousandsSeparator = true;
             // 
             // nudMinWeight
             // 
-            nudMinWeight.Location = new Point(167, 141);
+            nudMinWeight.Location = new Point(698, 140);
+            nudMinWeight.Maximum = new decimal(new int[] { 1000000, 0, 0, 0 });
             nudMinWeight.Name = "nudMinWeight";
-            nudMinWeight.Size = new Size(150, 27);
+            nudMinWeight.Size = new Size(180, 28);
             nudMinWeight.TabIndex = 4;
+            nudMinWeight.ThousandsSeparator = true;
             // 
             // txtPlate
             // 
-            txtPlate.Font = new Font("Simplified Arabic", 9F, FontStyle.Bold, GraphicsUnit.Point, 0);
-            txtPlate.Location = new Point(602, 82);
+            txtPlate.BackColor = Color.White;
+            txtPlate.BorderStyle = BorderStyle.None;
+            txtPlate.Location = new Point(117, 86);
             txtPlate.Name = "txtPlate";
-            txtPlate.Size = new Size(150, 32);
+            txtPlate.Padding = new Padding(4);
+            txtPlate.RightToLeft = RightToLeft.Yes;
+            txtPlate.Size = new Size(270, 42);
             txtPlate.TabIndex = 3;
-            txtPlate.TextAlign = HorizontalAlignment.Right;
             // 
             // cmbLine
             // 
             cmbLine.FormattingEnabled = true;
-            cmbLine.Location = new Point(167, 89);
+            cmbLine.Location = new Point(698, 93);
             cmbLine.Name = "cmbLine";
-            cmbLine.Size = new Size(151, 28);
+            cmbLine.RightToLeft = RightToLeft.Yes;
+            cmbLine.Size = new Size(180, 28);
             cmbLine.TabIndex = 2;
             cmbLine.Tag = "1";
             // 
@@ -238,31 +247,33 @@ namespace VehicleWeightMeasurementSystemDemo
             // 
             dtTo.BackColor = Color.White;
             dtTo.BorderStyle = BorderStyle.FixedSingle;
-            dtTo.Location = new Point(602, 38);
+            dtTo.Font = new Font("Tahoma", 9.5F);
+            dtTo.Location = new Point(67, 38);
             dtTo.Margin = new Padding(3, 4, 3, 4);
+            dtTo.MaxDate = new DateTime(2100, 12, 31, 23, 59, 59, 0);
+            dtTo.MinDate = new DateTime(1900, 1, 1, 0, 0, 0, 0);
+            dtTo.MinimumSize = new Size(180, 36);
             dtTo.Name = "dtTo";
             dtTo.RightToLeft = RightToLeft.Yes;
-            dtTo.ShowSeconds = false;
-            dtTo.ShowTime = true;
             dtTo.Size = new Size(320, 40);
             dtTo.TabIndex = 1;
-            dtTo.UsePersianDigits = true;
-            dtTo.Value = new DateTime(2026, 8, 5, 13, 54, 0);
+            dtTo.Value = new DateTime(2026, 8, 5, 13, 54, 0, 0);
             // 
             // dtFrom
             // 
             dtFrom.BackColor = Color.White;
             dtFrom.BorderStyle = BorderStyle.FixedSingle;
-            dtFrom.Location = new Point(167, 38);
+            dtFrom.Font = new Font("Tahoma", 9.5F);
+            dtFrom.Location = new Point(558, 38);
             dtFrom.Margin = new Padding(3, 4, 3, 4);
+            dtFrom.MaxDate = new DateTime(2100, 12, 31, 23, 59, 59, 0);
+            dtFrom.MinDate = new DateTime(1900, 1, 1, 0, 0, 0, 0);
+            dtFrom.MinimumSize = new Size(180, 36);
             dtFrom.Name = "dtFrom";
             dtFrom.RightToLeft = RightToLeft.Yes;
-            dtFrom.ShowSeconds = false;
-            dtFrom.ShowTime = true;
             dtFrom.Size = new Size(320, 40);
             dtFrom.TabIndex = 0;
-            dtFrom.UsePersianDigits = true;
-            dtFrom.Value = new DateTime(2026, 8, 5, 13, 54, 0);
+            dtFrom.Value = new DateTime(2026, 8, 5, 13, 54, 0, 0);
             // 
             // dgvVehicles
             // 
@@ -273,23 +284,23 @@ namespace VehicleWeightMeasurementSystemDemo
             dataGridViewCellStyle1.BackColor = Color.FromArgb(248, 249, 251);
             dgvVehicles.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle1;
             dgvVehicles.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            dgvVehicles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvVehicles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             dgvVehicles.BackgroundColor = Color.White;
             dgvVehicles.BorderStyle = BorderStyle.None;
-            dataGridViewCellStyle2.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle2.Alignment = DataGridViewContentAlignment.MiddleRight;
             dataGridViewCellStyle2.BackColor = Color.FromArgb(30, 30, 30);
-            dataGridViewCellStyle2.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            dataGridViewCellStyle2.Font = new Font("Tahoma", 9.5F, FontStyle.Bold);
             dataGridViewCellStyle2.ForeColor = Color.White;
             dataGridViewCellStyle2.Padding = new Padding(6, 0, 6, 0);
             dataGridViewCellStyle2.SelectionBackColor = Color.FromArgb(30, 30, 30);
             dataGridViewCellStyle2.SelectionForeColor = SystemColors.HighlightText;
             dataGridViewCellStyle2.WrapMode = DataGridViewTriState.True;
             dgvVehicles.ColumnHeadersDefaultCellStyle = dataGridViewCellStyle2;
-            dgvVehicles.ColumnHeadersHeight = 36;
+            dgvVehicles.ColumnHeadersHeight = 46;
             dgvVehicles.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            dataGridViewCellStyle3.Alignment = DataGridViewContentAlignment.MiddleLeft;
+            dataGridViewCellStyle3.Alignment = DataGridViewContentAlignment.MiddleRight;
             dataGridViewCellStyle3.BackColor = Color.White;
-            dataGridViewCellStyle3.Font = new Font("Segoe UI", 9F);
+            dataGridViewCellStyle3.Font = new Font("Tahoma", 9F);
             dataGridViewCellStyle3.ForeColor = SystemColors.ControlText;
             dataGridViewCellStyle3.Padding = new Padding(6, 2, 6, 2);
             dataGridViewCellStyle3.SelectionBackColor = Color.FromArgb(0, 120, 215);
@@ -303,9 +314,11 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.MultiSelect = false;
             dgvVehicles.Name = "dgvVehicles";
             dgvVehicles.ReadOnly = true;
+            dgvVehicles.RightToLeft = RightToLeft.Yes;
             dgvVehicles.RowHeadersVisible = false;
             dgvVehicles.RowHeadersWidth = 51;
-            dgvVehicles.RowTemplate.Height = 30;
+            dgvVehicles.RowTemplate.Height = 32;
+            dgvVehicles.ScrollBars = ScrollBars.Both;
             dgvVehicles.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             dgvVehicles.Size = new Size(987, 334);
             dgvVehicles.TabIndex = 1;
@@ -314,41 +327,41 @@ namespace VehicleWeightMeasurementSystemDemo
             // 
             // _btnPrev
             // 
-            _btnPrev.Location = new Point(103, 3);
+            _btnPrev.Location = new Point(103, 5);
             _btnPrev.Name = "_btnPrev";
-            _btnPrev.Size = new Size(94, 28);
-            _btnPrev.TabIndex = 2;
-            _btnPrev.Text = "Prev";
+            _btnPrev.Size = new Size(90, 30);
+            _btnPrev.TabIndex = 1;
+            _btnPrev.Text = "قبلی";
             _btnPrev.UseVisualStyleBackColor = true;
             _btnPrev.Click += _btnPrev_Click;
             // 
             // _btnFirst
             // 
-            _btnFirst.Location = new Point(3, 3);
+            _btnFirst.Location = new Point(3, 5);
             _btnFirst.Name = "_btnFirst";
-            _btnFirst.Size = new Size(94, 28);
-            _btnFirst.TabIndex = 3;
-            _btnFirst.Text = "First";
+            _btnFirst.Size = new Size(90, 30);
+            _btnFirst.TabIndex = 0;
+            _btnFirst.Text = "اول";
             _btnFirst.UseVisualStyleBackColor = true;
             _btnFirst.Click += _btnFirst_Click;
             // 
             // _btnNext
             // 
-            _btnNext.Location = new Point(375, 3);
+            _btnNext.Location = new Point(375, 5);
             _btnNext.Name = "_btnNext";
-            _btnNext.Size = new Size(94, 28);
-            _btnNext.TabIndex = 4;
-            _btnNext.Text = "Next";
+            _btnNext.Size = new Size(90, 30);
+            _btnNext.TabIndex = 3;
+            _btnNext.Text = "بعدی";
             _btnNext.UseVisualStyleBackColor = true;
             _btnNext.Click += _btnNext_Click;
             // 
             // _btnLast
             // 
-            _btnLast.Location = new Point(475, 3);
+            _btnLast.Location = new Point(475, 5);
             _btnLast.Name = "_btnLast";
-            _btnLast.Size = new Size(94, 28);
-            _btnLast.TabIndex = 5;
-            _btnLast.Text = "Last";
+            _btnLast.Size = new Size(90, 30);
+            _btnLast.TabIndex = 4;
+            _btnLast.Text = "آخر";
             _btnLast.UseVisualStyleBackColor = true;
             _btnLast.Click += _btnLast_Click;
             // 
@@ -357,10 +370,11 @@ namespace VehicleWeightMeasurementSystemDemo
             _cmbPageSize.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbPageSize.FormattingEnabled = true;
             _cmbPageSize.Items.AddRange(new object[] { "50", "100", "150", "200", "300", "400", "500", "1000", "10000" });
-            _cmbPageSize.Location = new Point(289, 3);
+            _cmbPageSize.Location = new Point(289, 6);
             _cmbPageSize.Name = "_cmbPageSize";
-            _cmbPageSize.Size = new Size(80, 28);
-            _cmbPageSize.TabIndex = 6;
+            _cmbPageSize.RightToLeft = RightToLeft.Yes;
+            _cmbPageSize.Size = new Size(84, 28);
+            _cmbPageSize.TabIndex = 2;
             _cmbPageSize.SelectedIndexChanged += _cmbPageSize_SelectedIndexChanged;
             // 
             // _pager
@@ -374,23 +388,23 @@ namespace VehicleWeightMeasurementSystemDemo
             _pager.Dock = DockStyle.Bottom;
             _pager.Location = new Point(12, 654);
             _pager.Name = "_pager";
+            _pager.RightToLeft = RightToLeft.Yes;
             _pager.Size = new Size(987, 40);
-            _pager.TabIndex = 7;
+            _pager.TabIndex = 2;
             // 
             // _lblPageInfo
             // 
             _lblPageInfo.AutoSize = true;
-            _lblPageInfo.Location = new Point(207, 7);
-            _lblPageInfo.Margin = new Padding(7);
+            _lblPageInfo.Location = new Point(207, 10);
             _lblPageInfo.Name = "_lblPageInfo";
             _lblPageInfo.Size = new Size(72, 20);
             _lblPageInfo.TabIndex = 7;
-            _lblPageInfo.Text = "Page Size";
+            _lblPageInfo.Text = "صفحه ۱";
             // 
             // VehicleReportForm
             // 
-            AutoScaleDimensions = new SizeF(8F, 20F);
-            AutoScaleMode = AutoScaleMode.Font;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(1011, 706);
             Controls.Add(_pager);
             Controls.Add(dgvVehicles);
@@ -399,8 +413,10 @@ namespace VehicleWeightMeasurementSystemDemo
             MinimumSize = new Size(900, 600);
             Name = "VehicleReportForm";
             Padding = new Padding(12);
+            RightToLeft = RightToLeft.Yes;
+            RightToLeftLayout = true;
             StartPosition = FormStartPosition.CenterParent;
-            Text = "Vehicle Report";
+            Text = "گزارش خودروها";
             grpFilters.ResumeLayout(false);
             grpFilters.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)nudMaxWeight).EndInit();
@@ -414,7 +430,7 @@ namespace VehicleWeightMeasurementSystemDemo
         #endregion
 
         private GroupBox grpFilters;
-        private TextBox txtPlate;
+        private IranianPlateInput txtPlate;
         private ComboBox cmbLine;
         private ModernPersianDateTimePicker.ModernPersianDateTimePicker dtTo;
         private ModernPersianDateTimePicker.ModernPersianDateTimePicker dtFrom;
@@ -437,7 +453,7 @@ namespace VehicleWeightMeasurementSystemDemo
         private Button _btnNext;
         private Button _btnLast;
         private ComboBox _cmbPageSize;
-        private FlowLayoutPanel _pager;
+        private Panel _pager;
         private Label _lblPageInfo;
     }
 }

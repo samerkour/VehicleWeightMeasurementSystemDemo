@@ -125,7 +125,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             var start = new DateTime(2026, 11, 30, 10, 0, 0);
 
             Assert.False(VehicleReportForm.TryValidateDateRange(start.AddSeconds(1), start, out string error));
-            Assert.False(string.IsNullOrWhiteSpace(error));
+            Assert.Contains("از تاریخ", error);
+            Assert.Contains("تا تاریخ", error);
         }
 
         [Fact]
@@ -214,7 +215,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                     $"from bounds={from.Bounds}, group={group.ClientSize}");
                 Assert.True(to.Left >= 0 && to.Right <= group.ClientSize.Width,
                     $"to bounds={to.Bounds}, group={group.ClientSize}");
-                Assert.True(from.Right < to.Left, $"from={from.Bounds}, to={to.Bounds}");
+                Assert.True(to.Right < from.Left, $"RTL order expected: to={to.Bounds}, from={from.Bounds}");
 
                 TextBox? fromDisplay = FindControl<TextBox>(from);
                 TextBox? toDisplay = FindControl<TextBox>(to);
@@ -272,7 +273,10 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                     }
                 });
                 Assert.Equal(23, exportTable.Columns.Count);
-                Assert.Equal("TEST-12", exportTable.Rows[0]["Plate"]);
+                Assert.Equal("ردیف", exportTable.Columns[0].ColumnName);
+                Assert.Equal("شماره پلاک", exportTable.Columns[2].ColumnName);
+                Assert.Equal("تاریخ و زمان", exportTable.Columns[22].ColumnName);
+                Assert.Equal("TEST-12", exportTable.Rows[0]["شماره پلاک"]);
 
                 form.Close();
             });

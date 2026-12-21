@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Drawing.Printing;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 using VehicleWeightMeasurementSystemDemo.Controls;
@@ -62,72 +63,131 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
                 Axle56 = x.Axles.Where(a => a.AxleIndex == 5).Select(a => (double?)Math.Round(a.Distance ?? 0, 2)).FirstOrDefault()
             };
 
+        private static readonly MethodInfo StringReplaceMethod =
+            typeof(string).GetMethod(nameof(string.Replace), new[] { typeof(string), typeof(string) })
+            ?? throw new InvalidOperationException("String.Replace(string, string) was not found.");
+
+        private static readonly MethodInfo StringContainsMethod =
+            typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })
+            ?? throw new InvalidOperationException("String.Contains(string) was not found.");
+
+        private static readonly MethodInfo StringToLowerMethod =
+            typeof(string).GetMethod(nameof(string.ToLower), Type.EmptyTypes)
+            ?? throw new InvalidOperationException("String.ToLower() was not found.");
+
+        /// <summary>
+        /// Builds a translatable predicate that normalizes PlateNumber inside
+        /// the database (digits, Arabic letter variants, invisible characters,
+        /// whitespace/separators) and matches the canonical search term with
+        /// Contains. This mirrors <see cref="IranianPlateHelper.NormalizeForComparison"/>
+        /// without loading rows into memory and without changing stored data.
+        /// </summary>
+        private static Expression<Func<VehicleEntity, bool>> BuildPlatePredicate(string normalizedTerm)
+        {
+            var parameter = Expression.Parameter(typeof(VehicleEntity), "x");
+            Expression plate = Expression.Property(parameter, nameof(VehicleEntity.PlateNumber));
+            plate = Expression.Coalesce(plate, Expression.Constant(string.Empty));
+
+            foreach (var (oldValue, newValue) in IranianPlateHelper.SqlReplacements)
+            {
+                plate = Expression.Call(
+                    plate,
+                    StringReplaceMethod,
+                    Expression.Constant(oldValue, typeof(string)),
+                    Expression.Constant(newValue, typeof(string)));
+            }
+
+            plate = Expression.Call(plate, StringToLowerMethod);
+            plate = Expression.Call(
+                plate,
+                StringReplaceMethod,
+                Expression.Constant("iran", typeof(string)),
+                Expression.Constant(IranianPlateHelper.IranLabel, typeof(string)));
+
+            Expression contains = Expression.Call(
+                plate,
+                StringContainsMethod,
+                Expression.Constant(normalizedTerm, typeof(string)));
+
+            return Expression.Lambda<Func<VehicleEntity, bool>>(contains, parameter);
+        }
+
         /// <summary>
         /// ساخت کوئری جستجو با فیلترها (بدون ماده‌سازی).
+        /// همه‌ی فیلترهای فعال با AND ترکیب می‌شوند و فیلترهای خالی/انتخاب‌نشده نادیده گرفته می‌شوند.
         /// Context همراه کوئری برگردانده می‌شود تا تا پایان اجرای کوئری زنده بماند و Dispose شود.
         /// </summary>
         private async Task<(AppDbContext Context, IQueryable<VehicleEntity> Query)> BuildSearchQuery(
-            DateTime from, DateTime to, int? lineId, string plate,
+            DateTime? from, DateTime? to, int? lineId, string? plate,
             double? minWeight, double? maxWeight, bool overweight)
         {
             var _context = await CreateContextAsync();
             var query = _context.Vehicles.AsNoTracking().AsQueryable();
 
-            // 🔥 فیلتر بازه‌ی تاریخ
-            query = query.Where(x =>
-                x.Timestamp >= from &&
-                x.Timestamp <= to);
-
-            if (lineId.HasValue && lineId != 0)
+            // 🔥 فیلتر بازه‌ی تاریخ — هر کران فقط وقتی مقدار دارد اعمال می‌شود
+            if (from.HasValue)
             {
-                query = query.Where(x => x.LineId == lineId);
+                var fromValue = from.Value;
+                query = query.Where(x => x.Timestamp >= fromValue);
+            }
+
+            if (to.HasValue)
+            {
+                var toValue = to.Value;
+                query = query.Where(x => x.Timestamp <= toValue);
+            }
+
+            if (lineId.HasValue && lineId.Value != 0)
+            {
+                var lineIdValue = lineId.Value;
+                query = query.Where(x => x.LineId == lineIdValue);
             }
 
             if (!string.IsNullOrWhiteSpace(plate))
             {
-                string term = PersianCalendarHelper.NormalizePlate(plate);
-
-                query = query.Where(x =>
-                    x.PlateNumber
-                        .Replace("\u200F", "")
-                        .Replace("\u200E", "")
-                        .Replace("\u200B", "")
-                        .Replace("\u200C", "")
-                        .Replace("\u200D", "")
-                        .Replace("۰", "0").Replace("۱", "1").Replace("۲", "2").Replace("۳", "3")
-                        .Replace("۴", "4").Replace("۵", "5").Replace("۶", "6").Replace("۷", "7")
-                        .Replace("۸", "8").Replace("۹", "9")
-                        .Replace("٠", "0").Replace("١", "1").Replace("٢", "2").Replace("٣", "3")
-                        .Replace("٤", "4").Replace("٥", "5").Replace("٦", "6").Replace("٧", "7")
-                        .Replace("٨", "8").Replace("٩", "9")
-                        .Replace("  ", " ")
-                        .Trim()
-                        .Contains(term));
+                string term = IranianPlateHelper.NormalizeForComparison(plate);
+                if (term.Length > 0)
+                {
+                    if (_context.Database.IsRelational())
+                    {
+                        // SQL Server (and other relational providers): normalize
+                        // inside the database and match with a parameterized term.
+                        query = query.Where(BuildPlatePredicate(term));
+                    }
+                    else
+                    {
+                        // Non-relational providers (e.g. EF InMemory in tests)
+                        // cannot translate the Replace chain; evaluate with the
+                        // exact same normalization helper.
+                        query = query.Where(x =>
+                            IranianPlateHelper.NormalizeForComparison(x.PlateNumber)
+                                .Contains(term));
+                    }
+                }
             }
 
-            if (minWeight.HasValue && minWeight != 0)
+            if (minWeight.HasValue && minWeight.Value != 0)
             {
-                query = query.Where(x =>
-                   x.TotalWeight >= minWeight);
+                var minWeightValue = minWeight.Value;
+                query = query.Where(x => x.TotalWeight >= minWeightValue);
             }
 
-            if (maxWeight.HasValue && maxWeight != 0)
+            if (maxWeight.HasValue && maxWeight.Value != 0)
             {
-                query = query.Where(x =>
-                   x.TotalWeight <= maxWeight);
+                var maxWeightValue = maxWeight.Value;
+                query = query.Where(x => x.TotalWeight <= maxWeightValue);
             }
 
             if (overweight)
             {
-                query = query.Where(x =>
-                   x.TotalOverWeight > 0);
+                query = query.Where(x => x.TotalOverWeight > 0);
             }
 
             return (_context, query);
         }
 
         public async Task<(List<VehicleReportDto> Items, int TotalCount)> SearchPagedAsync(
-            DateTime from, DateTime to, int? lineId, string plate,
+            DateTime? from, DateTime? to, int? lineId, string? plate,
             double? minWeight, double? maxWeight, bool overweight,
             int page, int pageSize)
         {
@@ -383,10 +443,10 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
         }
 
         public async Task<(List<VehicleReportDto> Items, int TotalCount)> SearchAsync(
-            DateTime from,
-            DateTime to,
+            DateTime? from,
+            DateTime? to,
             int? lineId,
-            string plate,
+            string? plate,
             double? minWeight,
             double? maxWeight,
             bool overweight,
@@ -402,14 +462,11 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
 
             await using var _ = context;
 
-
-
             if (hasPlate)
             {
                 // همان شرط شمارش HasPlate در GetRecordCountsAsync
-                query = query.Where(x => !string.IsNullOrEmpty(x.PlateNumber) || !string.IsNullOrWhiteSpace (x.PlateNumber));
+                query = query.Where(x => x.PlateNumber != null && x.PlateNumber != "");
             }
-
 
             var totalCount = await query.CountAsync();
 

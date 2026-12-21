@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Serilog;
 using VehicleWeightMeasurementSystemDemo.ApplicationLayer.Abstractions;
+using VehicleWeightMeasurementSystemDemo.Controls;
 using VehicleWeightMeasurementSystemDemo.Domain.Weighing;
 using VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence;
 using VehicleWeightMeasurementSystemDemo.Reports;
@@ -27,6 +28,7 @@ namespace VehicleWeightMeasurementSystemDemo
         private readonly BindingSource _gridSource = new();
         private string _sortProperty = "Timestamp";
         private ListSortDirection _sortDirection = ListSortDirection.Descending;
+        private readonly ToolTip _toolTip = new();
 
         private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalCount / (double)_pageSize));
 
@@ -50,6 +52,8 @@ namespace VehicleWeightMeasurementSystemDemo
 
             ConfigureGrid();
             Style();
+            ConfigureToolTips();
+            FormClosed += (_, _) => _toolTip.Dispose();
 
             _ = LoadLineAsync();
         }
@@ -72,20 +76,21 @@ namespace VehicleWeightMeasurementSystemDemo
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Error loading lines: {ex.Message}",
-                    "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, $"خطا در بارگذاری خطوط: {ex.Message}",
+                    "خطا", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
         private void ConfigureGrid()
         {
             dgvVehicles.AutoGenerateColumns = false;
+            dgvVehicles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
             dgvVehicles.Columns.Clear();
 
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Id",
-                HeaderText = "Seq",
+                HeaderText = "ردیف",
                 DataPropertyName = "Id",
                 FillWeight = 12
             });
@@ -93,7 +98,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewImageColumn
             {
                 Name = "PlateImage",
-                HeaderText = "Plate Image",
+                HeaderText = "تصویر پلاک",
                 DataPropertyName = "PlateImage",
                 FillWeight = 18,
                 ImageLayout = DataGridViewImageCellLayout.Zoom
@@ -102,7 +107,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "PlateNumber",
-                HeaderText = "Plate",
+                HeaderText = "شماره پلاک",
                 DataPropertyName = "PlateNumber",
                 FillWeight = 20
             });
@@ -110,7 +115,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Speed",
-                HeaderText = "Speed",
+                HeaderText = "سرعت",
                 DataPropertyName = "Speed",
                 FillWeight = 10
             });
@@ -118,7 +123,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "LineName",
-                HeaderText = "Line",
+                HeaderText = "خط",
                 DataPropertyName = "LineName",
                 FillWeight = 10
             });
@@ -126,7 +131,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "AxleCount",
-                HeaderText = "Axle Count",
+                HeaderText = "تعداد محور",
                 DataPropertyName = "AxleCount",
                 FillWeight = 10
             });
@@ -134,7 +139,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W1",
-                HeaderText = "W1(kg)",
+                HeaderText = "وزن محور ۱ (kg)",
                 DataPropertyName = "AxleWeight1",
                 FillWeight = 15
             });
@@ -142,7 +147,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W2",
-                HeaderText = "W2(kg)",
+                HeaderText = "وزن محور ۲ (kg)",
                 DataPropertyName = "AxleWeight2",
                 FillWeight = 15
             });
@@ -150,7 +155,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W3",
-                HeaderText = "W3(kg)",
+                HeaderText = "وزن محور ۳ (kg)",
                 DataPropertyName = "AxleWeight3",
                 FillWeight = 15
             });
@@ -158,7 +163,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W4",
-                HeaderText = "W4(kg)",
+                HeaderText = "وزن محور ۴ (kg)",
                 DataPropertyName = "AxleWeight4",
                 FillWeight = 15
             });
@@ -166,7 +171,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W5",
-                HeaderText = "W5(kg)",
+                HeaderText = "وزن محور ۵ (kg)",
                 DataPropertyName = "AxleWeight5",
                 FillWeight = 15
             });
@@ -174,7 +179,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "W6",
-                HeaderText = "W6(kg)",
+                HeaderText = "وزن محور ۶ (kg)",
                 DataPropertyName = "AxleWeight6",
                 FillWeight = 15
             });
@@ -182,7 +187,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "TotalWeight",
-                HeaderText = "TotalWeight",
+                HeaderText = "وزن کل (kg)",
                 DataPropertyName = "TotalWeight",
                 FillWeight = 15
             });
@@ -190,7 +195,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Axle12",
-                HeaderText = "Axle12(m)",
+                HeaderText = "فاصله ۱-۲ (m)",
                 DataPropertyName = "Axle12",
                 DefaultCellStyle = new DataGridViewCellStyle { Format = "F2" },
                 FillWeight = 15
@@ -199,7 +204,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Axle23",
-                HeaderText = "Axle23(m)",
+                HeaderText = "فاصله ۲-۳ (m)",
                 DataPropertyName = "Axle23",
                 DefaultCellStyle = new DataGridViewCellStyle { Format = "F2" },
                 FillWeight = 15
@@ -208,7 +213,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Axle34",
-                HeaderText = "Axle34(m)",
+                HeaderText = "فاصله ۳-۴ (m)",
                 DataPropertyName = "Axle34",
                 DefaultCellStyle = new DataGridViewCellStyle { Format = "F2" },
                 FillWeight = 15
@@ -217,7 +222,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Axle45",
-                HeaderText = "Axle45(m)",
+                HeaderText = "فاصله ۴-۵ (m)",
                 DataPropertyName = "Axle45",
                 DefaultCellStyle = new DataGridViewCellStyle { Format = "F2" },
                 FillWeight = 15
@@ -226,7 +231,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Axle56",
-                HeaderText = "Axle56(m)",
+                HeaderText = "فاصله ۵-۶ (m)",
                 DataPropertyName = "Axle56",
                 DefaultCellStyle = new DataGridViewCellStyle { Format = "F2" },
                 FillWeight = 15
@@ -235,7 +240,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "ADC1",
-                HeaderText = "ADC1",
+                HeaderText = "ADC ۱",
                 DataPropertyName = "ADC1",
                 FillWeight = 15
             });
@@ -243,7 +248,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "ADC2",
-                HeaderText = "ADC2",
+                HeaderText = "ADC ۲",
                 DataPropertyName = "ADC2",
                 FillWeight = 15
             });
@@ -251,7 +256,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "ADC3",
-                HeaderText = "ADC3",
+                HeaderText = "ADC ۳",
                 DataPropertyName = "ADC3",
                 FillWeight = 15
             });
@@ -259,7 +264,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "ADC4",
-                HeaderText = "ADC4",
+                HeaderText = "ADC ۴",
                 DataPropertyName = "ADC4",
                 FillWeight = 15
             });
@@ -267,7 +272,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "Timestamp",
-                HeaderText = "Time",
+                HeaderText = "تاریخ و زمان",
                 DataPropertyName = "Timestamp",
                 FillWeight = 15,
                 DefaultCellStyle = new DataGridViewCellStyle
@@ -276,6 +281,53 @@ namespace VehicleWeightMeasurementSystemDemo
                     FormatProvider = PersianCulture
                 }
             });
+
+            // Keep every report column readable instead of squeezing 23 columns into
+            // one viewport. Fixed widths enable the grid's horizontal scrollbar while
+            // the identifying columns stay frozen (visible on the RTL right side).
+            var columnWidths = new Dictionary<string, int>
+            {
+                ["Id"] = 60,
+                ["PlateImage"] = 85,
+                ["PlateNumber"] = 130,
+                ["Speed"] = 65,
+                ["LineName"] = 65,
+                ["AxleCount"] = 85,
+                ["W1"] = 112,
+                ["W2"] = 112,
+                ["W3"] = 112,
+                ["W4"] = 112,
+                ["W5"] = 112,
+                ["W6"] = 112,
+                ["TotalWeight"] = 95,
+                ["Axle12"] = 100,
+                ["Axle23"] = 100,
+                ["Axle34"] = 100,
+                ["Axle45"] = 100,
+                ["Axle56"] = 100,
+                ["ADC1"] = 62,
+                ["ADC2"] = 62,
+                ["ADC3"] = 62,
+                ["ADC4"] = 62,
+                ["Timestamp"] = 150
+            };
+
+            var frozenColumns = new HashSet<string> { "Id", "PlateImage", "PlateNumber" };
+
+            foreach (DataGridViewColumn column in dgvVehicles.Columns)
+            {
+                column.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+                if (columnWidths.TryGetValue(column.Name, out int width))
+                    column.Width = width;
+
+                if (frozenColumns.Contains(column.Name))
+                    column.Frozen = true;
+
+                if (column is DataGridViewImageColumn)
+                    column.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+                else
+                    column.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            }
         }
 
         private static System.Globalization.CultureInfo PersianCulture
@@ -292,13 +344,16 @@ namespace VehicleWeightMeasurementSystemDemo
         private void Style()
         {
             this.BackColor = UITheme.Background;
-            this.Font = new Font("Segoe UI", 10);
-            this.Text = "Vehicle Report";
+            this.Font = PersianFont.Create(10F);
+            this.RightToLeft = RightToLeft.Yes;
+            this.RightToLeftLayout = true;
+            this.Text = "گزارش خودروها";
 
             grpFilters.BackColor = UITheme.CardBack;
             grpFilters.ForeColor = Color.Black;
-            grpFilters.Font = new Font("Segoe UI", 10, FontStyle.Bold);
+            grpFilters.Font = PersianFont.Create(10F, FontStyle.Bold);
             grpFilters.Padding = new Padding(14);
+            grpFilters.RightToLeft = RightToLeft.Yes;
 
             StyleLabel(fromLabel);
             StyleLabel(toLabel);
@@ -310,91 +365,244 @@ namespace VehicleWeightMeasurementSystemDemo
             StyleButton(btnSearch, UITheme.Success);
             StyleButton(btnExcel, Color.FromArgb(33, 150, 243));
 
-            var pagerText = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-            _lblPageInfo.Font = pagerText;
+            cmbLine.Font = PersianFont.Create(9.5F);
+            cmbLine.RightToLeft = RightToLeft.Yes;
+            dtFrom.Font = PersianFont.Create(9.5F);
+            dtFrom.RightToLeft = RightToLeft.Yes;
+            dtTo.Font = PersianFont.Create(9.5F);
+            dtTo.RightToLeft = RightToLeft.Yes;
+            nudMinWeight.Font = PersianFont.Create(10F);
+            nudMaxWeight.Font = PersianFont.Create(10F);
+
+            foreach (var chk in new[] { chkOverweight, chkPlateImage, chkHasPlate })
+            {
+                chk.Font = PersianFont.Create(9.5F);
+                chk.ForeColor = Color.FromArgb(30, 30, 30);
+                chk.RightToLeft = RightToLeft.Yes;
+                chk.AutoSize = true;
+            }
+
+            _cmbPageSize.Font = PersianFont.Create(9.5F);
+            StylePagerButton(_btnFirst);
+            StylePagerButton(_btnPrev);
+            StylePagerButton(_btnNext);
+            StylePagerButton(_btnLast);
+
+            _lblPageInfo.AutoSize = true;
+            _lblPageInfo.Font = PersianFont.Create(9.5F, FontStyle.Bold);
             _lblPageInfo.ForeColor = Color.FromArgb(60, 60, 60);
             _lblPageInfo.TextAlign = ContentAlignment.MiddleCenter;
+            _lblPageInfo.RightToLeft = RightToLeft.Yes;
+            _lblPageInfo.Text = "صفحه ۱";
 
             _pager.BackColor = Color.White;
+            _pager.RightToLeft = RightToLeft.Yes;
+            _pager.Paint += (_, e) =>
+            {
+                using var pen = new Pen(UITheme.Border);
+                e.Graphics.DrawLine(pen, 0, 0, Math.Max(0, _pager.Width - 1), 0);
+            };
 
-            _pager.Resize += (s, e) => CenterPagerContent();
-            CenterPagerContent();
+            LayoutFilterControls();
+            LayoutPager();
 
-            grpFilters.Resize += (s, e) => CenterFilterControls();
-            CenterFilterControls();
+            grpFilters.Resize += (_, _) => LayoutFilterControls();
+            _pager.Resize += (_, _) => LayoutPager();
+            this.Load += (_, _) =>
+            {
+                LayoutFilterControls();
+                LayoutPager();
+            };
         }
 
-        private void CenterFilterControls()
+        private void ConfigureToolTips()
+        {
+            _toolTip.SetToolTip(fromLabel, "تاریخ و زمان شروع بازه گزارش");
+            _toolTip.SetToolTip(dtFrom, "تاریخ و زمان شروع بازه گزارش");
+            _toolTip.SetToolTip(toLabel, "تاریخ و زمان پایان بازه گزارش");
+            _toolTip.SetToolTip(dtTo, "تاریخ و زمان پایان بازه گزارش");
+            _toolTip.SetToolTip(lineLabel, "خط تردد؛ عدد ۰ یعنی همه خطوط");
+            _toolTip.SetToolTip(cmbLine, "انتخاب خط تردد؛ عدد ۰ یعنی همه خطوط");
+            _toolTip.SetToolTip(plateLabel, "جستجو بر اساس پلاک کامل یا بخشی از پلاک");
+            _toolTip.SetToolTip(txtPlate, "پلاک را کامل یا بخشی از آن وارد کنید؛ ارقام فارسی، عربی و انگلیسی پذیرفته می‌شود");
+            _toolTip.SetToolTip(minWeightLabel, "حداقل وزن کل بر حسب کیلوگرم");
+            _toolTip.SetToolTip(nudMinWeight, "حداقل وزن کل بر حسب کیلوگرم");
+            _toolTip.SetToolTip(maxWeightLabel, "حداکثر وزن کل بر حسب کیلوگرم");
+            _toolTip.SetToolTip(nudMaxWeight, "حداکثر وزن کل بر حسب کیلوگرم");
+            _toolTip.SetToolTip(chkOverweight, "نمایش فقط خودروهای دارای اضافه‌بار");
+            _toolTip.SetToolTip(chkPlateImage, "بارگذاری تصویر پلاک در جدول و خروجی اکسل");
+            _toolTip.SetToolTip(chkHasPlate, "نمایش فقط خودروهایی که شماره پلاک دارند");
+            _toolTip.SetToolTip(btnSearch, "جستجو با فیلترهای انتخاب‌شده");
+            _toolTip.SetToolTip(btnExcel, "ذخیره نتایج جستجو در فایل اکسل");
+            _toolTip.SetToolTip(_btnFirst, "صفحه اول");
+            _toolTip.SetToolTip(_btnPrev, "صفحه قبلی");
+            _toolTip.SetToolTip(_btnNext, "صفحه بعدی");
+            _toolTip.SetToolTip(_btnLast, "صفحه آخر");
+            _toolTip.SetToolTip(_cmbPageSize, "تعداد ردیف‌های هر صفحه");
+        }
+
+        private void LayoutFilterControls()
         {
             if (grpFilters == null || grpFilters.Width <= 0)
                 return;
 
-            Control[] items =
-            {
-                fromLabel, dtFrom,
-                toLabel, dtTo,
-                lineLabel, cmbLine,
-                plateLabel, txtPlate,
-                minWeightLabel, nudMinWeight,
-                maxWeightLabel, nudMaxWeight,
-                chkOverweight, chkPlateImage, chkHasPlate,
-                btnSearch, btnExcel
-            };
+            float scale = Math.Clamp(grpFilters.DeviceDpi / 96f, 0.85f, 1.75f);
+            int pad = (int)Math.Round(14 * scale);
+            int labelWidth = (int)Math.Round(88 * scale);
+            int labelHeight = (int)Math.Round(28 * scale);
+            int columnGap = (int)Math.Round(24 * scale);
+            int labelGap = (int)Math.Round(10 * scale);
 
-            int minX = int.MaxValue;
-            int maxX = int.MinValue;
+            int clientWidth = grpFilters.ClientSize.Width;
+            int available = Math.Max(320, clientWidth - (pad * 2));
+            int columnWidth = Math.Max(160, (available - columnGap) / 2);
 
-            foreach (var item in items)
+            // RTL layout: the right column starts with "From" and is read first.
+            int leftColumnLeft = pad;
+            int leftColumnRight = leftColumnLeft + columnWidth;
+            int rightColumnLeft = leftColumnRight + columnGap;
+            int rightColumnRight = rightColumnLeft + columnWidth;
+
+            int leftLabelLeft = leftColumnRight - labelWidth;
+            int leftInputRight = leftLabelLeft - labelGap;
+            int rightLabelLeft = rightColumnRight - labelWidth;
+            int rightInputRight = rightLabelLeft - labelGap;
+
+            int inputMaxWidth = Math.Max(120, leftInputRight - leftColumnLeft);
+            int dateWidth = Math.Min((int)Math.Round(320 * scale), inputMaxWidth);
+            int dateHeight = (int)Math.Round(40 * scale);
+            int dateY = (int)Math.Round(38 * scale);
+
+            PlaceControl(dtFrom, rightInputRight - dateWidth, dateY, dateWidth, dateHeight);
+            PlaceControl(dtTo, leftInputRight - dateWidth, dateY, dateWidth, dateHeight);
+            PlaceControl(fromLabel, rightLabelLeft, dateY + ((dateHeight - labelHeight) / 2), labelWidth, labelHeight);
+            PlaceControl(toLabel, leftLabelLeft, dateY + ((dateHeight - labelHeight) / 2), labelWidth, labelHeight);
+
+            int plateWidth = Math.Min((int)Math.Round(270 * scale), inputMaxWidth);
+            int plateHeight = (int)Math.Round(42 * scale);
+            int plateY = (int)Math.Round(86 * scale);
+            PlaceControl(txtPlate, leftInputRight - plateWidth, plateY, plateWidth, plateHeight);
+            PlaceControl(plateLabel, leftLabelLeft, plateY + ((plateHeight - labelHeight) / 2), labelWidth, labelHeight);
+
+            int comboWidth = Math.Min((int)Math.Round(180 * scale), inputMaxWidth);
+            int comboHeight = (int)Math.Round(28 * scale);
+            int comboY = plateY + ((plateHeight - comboHeight) / 2);
+            PlaceControl(cmbLine, rightInputRight - comboWidth, comboY, comboWidth, comboHeight);
+            PlaceControl(lineLabel, rightLabelLeft, plateY + ((plateHeight - labelHeight) / 2), labelWidth, labelHeight);
+
+            int numberWidth = Math.Min((int)Math.Round(180 * scale), inputMaxWidth);
+            int numberHeight = (int)Math.Round(28 * scale);
+            int numberY = (int)Math.Round(140 * scale);
+            PlaceControl(nudMinWeight, rightInputRight - numberWidth, numberY, numberWidth, numberHeight);
+            PlaceControl(nudMaxWeight, leftInputRight - numberWidth, numberY, numberWidth, numberHeight);
+            PlaceControl(minWeightLabel, rightLabelLeft, numberY + ((numberHeight - labelHeight) / 2), labelWidth, labelHeight);
+            PlaceControl(maxWeightLabel, leftLabelLeft, numberY + ((numberHeight - labelHeight) / 2), labelWidth, labelHeight);
+
+            // Checkboxes are centered as a group in RTL reading order:
+            // overweight (rightmost) -> plate image -> has plate (leftmost).
+            CheckBox[] checkBoxesLeftToRight = { chkHasPlate, chkPlateImage, chkOverweight };
+            Size[] checkSizes = new Size[checkBoxesLeftToRight.Length];
+            int checkGap = (int)Math.Round(26 * scale);
+            int checkTotalWidth = 0;
+            for (int i = 0; i < checkBoxesLeftToRight.Length; i++)
             {
-                minX = Math.Min(minX, item.Left);
-                maxX = Math.Max(maxX, item.Right);
+                checkSizes[i] = checkBoxesLeftToRight[i].PreferredSize;
+                checkTotalWidth += checkSizes[i].Width;
+            }
+            checkTotalWidth += checkGap * (checkBoxesLeftToRight.Length - 1);
+            int checkX = Math.Max(pad, (clientWidth - checkTotalWidth) / 2);
+            int checkY = (int)Math.Round(183 * scale);
+            for (int i = 0; i < checkBoxesLeftToRight.Length; i++)
+            {
+                PlaceControl(checkBoxesLeftToRight[i], checkX, checkY, checkSizes[i].Width, checkSizes[i].Height);
+                checkX += checkSizes[i].Width + checkGap;
             }
 
-            int contentWidth = maxX - minX;
-            int offset = (grpFilters.ClientSize.Width - contentWidth) / 2 - minX;
-
-            foreach (var item in items)
-            {
-                item.Left += offset;
-            }
+            // Primary action (Search) sits on the right; Excel export on the left.
+            int buttonWidth = Math.Min((int)Math.Round(150 * scale), Math.Max(100, (available - columnGap) / 2));
+            int buttonHeight = (int)Math.Round(34 * scale);
+            int buttonGap = (int)Math.Round(18 * scale);
+            int buttonsTotalWidth = (buttonWidth * 2) + buttonGap;
+            int buttonX = Math.Max(pad, (clientWidth - buttonsTotalWidth) / 2);
+            int buttonY = (int)Math.Round(236 * scale);
+            PlaceControl(btnExcel, buttonX, buttonY, buttonWidth, buttonHeight);
+            PlaceControl(btnSearch, buttonX + buttonWidth + buttonGap, buttonY, buttonWidth, buttonHeight);
         }
 
-        private void CenterPagerContent()
+        private void LayoutPager()
         {
             if (_pager == null || _pager.Width <= 0)
                 return;
 
-            Control[] items = { _btnFirst, _btnPrev, _lblPageInfo, _cmbPageSize, _btnNext, _btnLast };
+            float scale = Math.Clamp(_pager.DeviceDpi / 96f, 0.85f, 1.75f);
+            int gap = Math.Max(6, (int)Math.Round(10 * scale));
+            Control[] rtlOrder = { _btnFirst, _btnPrev, _lblPageInfo, _cmbPageSize, _btnNext, _btnLast };
 
+            Size[] itemSizes = new Size[rtlOrder.Length];
             int total = 0;
-            foreach (var item in items)
+            for (int i = 0; i < rtlOrder.Length; i++)
             {
-                total += item.Width;
-                if (item != items[^1])
-                    total += item.Margin.Left + item.Margin.Right;
+                Control item = rtlOrder[i];
+                itemSizes[i] = item == _lblPageInfo
+                    ? item.GetPreferredSize(Size.Empty)
+                    : item.Size;
+                total += itemSizes[i].Width;
             }
+            total += gap * (rtlOrder.Length - 1);
 
-            int left = Math.Max(0, (_pager.Width - total) / 2);
-            _pager.Padding = new Padding(left, _pager.Padding.Top, _pager.Padding.Right, _pager.Padding.Bottom);
+            int x = Math.Max(0, (_pager.ClientSize.Width - total) / 2);
+            for (int i = rtlOrder.Length - 1; i >= 0; i--)
+            {
+                Control item = rtlOrder[i];
+                Size size = itemSizes[i];
+                int y = Math.Max(0, (_pager.ClientSize.Height - size.Height) / 2);
+                PlaceControl(item, x, y, size.Width, size.Height);
+                x += size.Width + gap;
+            }
+        }
+
+        private static void PlaceControl(Control control, int x, int y, int width, int height)
+        {
+            control.Bounds = new Rectangle(
+                Math.Max(0, x),
+                Math.Max(0, y),
+                Math.Max(1, width),
+                Math.Max(1, height));
         }
 
         private void StyleLabel(Label label)
         {
-            label.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-            label.ForeColor = Color.FromArgb(30, 30, 30);
-            label.TextAlign = ContentAlignment.MiddleLeft;
             label.AutoSize = false;
-            label.Width = 100;
+            label.Font = PersianFont.Create(9.5F, FontStyle.Bold);
+            label.ForeColor = Color.FromArgb(30, 30, 30);
+            label.TextAlign = ContentAlignment.MiddleRight;
+            label.RightToLeft = RightToLeft.Yes;
         }
 
         private void StyleButton(Button button, Color back)
         {
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back);
             button.BackColor = back;
             button.ForeColor = Color.White;
-            button.Font = new Font("Segoe UI", 9.5F, FontStyle.Bold);
+            button.Font = PersianFont.Create(9.5F, FontStyle.Bold);
             button.Cursor = Cursors.Hand;
+            button.UseVisualStyleBackColor = false;
+            button.RightToLeft = RightToLeft.Yes;
+        }
+
+        private void StylePagerButton(Button button)
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderColor = UITheme.Border;
+            button.BackColor = Color.White;
+            button.ForeColor = Color.FromArgb(30, 30, 30);
+            button.Font = PersianFont.Create(9F, FontStyle.Bold);
+            button.Cursor = Cursors.Hand;
+            button.UseVisualStyleBackColor = false;
+            button.RightToLeft = RightToLeft.Yes;
         }
 
         /// <summary>
@@ -410,7 +618,7 @@ namespace VehicleWeightMeasurementSystemDemo
                 return true;
             }
 
-            error = "The From date/time cannot be later than the To date/time.";
+            error = "تاریخ/زمان «از تاریخ» نمی‌تواند بعد از تاریخ/زمان «تا تاریخ» باشد.";
             return false;
         }
 
@@ -422,7 +630,7 @@ namespace VehicleWeightMeasurementSystemDemo
             if (TryValidateDateRange(from, to, out string error))
                 return true;
 
-            MessageBox.Show(this, error, "Invalid Date Range",
+            MessageBox.Show(this, error, "بازه تاریخ نامعتبر",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
@@ -475,7 +683,7 @@ namespace VehicleWeightMeasurementSystemDemo
             var timestampColumn = dgvVehicles.Columns["Timestamp"];
             if (timestampColumn != null)
             {
-                timestampColumn.HeaderText = "Time";
+                timestampColumn.HeaderText = "تاریخ و زمان";
                 timestampColumn.DefaultCellStyle.FormatProvider =
                     new System.Globalization.CultureInfo("fa-IR");
                 timestampColumn.DefaultCellStyle.Format = "yyyy/MM/dd HH:mm:ss";
@@ -502,7 +710,7 @@ namespace VehicleWeightMeasurementSystemDemo
 
                 if (data.Count == 0)
                 {
-                    MessageBox.Show(this, "No Record Found.", "Info",
+                    MessageBox.Show(this, "اطلاعاتی یافت نشد.", "اطلاعات",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -511,10 +719,11 @@ namespace VehicleWeightMeasurementSystemDemo
 
                 using (SaveFileDialog sfd = new SaveFileDialog())
                 {
-                    sfd.Filter = "Excel Files (*.xlsx)|*.xlsx";
+                    sfd.Title = "ذخیره خروجی اکسل";
+                    sfd.Filter = "فایل‌های اکسل (*.xlsx)|*.xlsx";
                     var now = DateTime.Now;
                     var pc = new System.Globalization.PersianCalendar();
-                    sfd.FileName = $"VehicleReport_{pc.GetYear(now):0000}{pc.GetMonth(now):00}{pc.GetDayOfMonth(now):00}_{now:HHmmss}.xlsx";
+                    sfd.FileName = $"گزارش_خودروها_{pc.GetYear(now):0000}{pc.GetMonth(now):00}{pc.GetDayOfMonth(now):00}_{now:HHmmss}.xlsx";
 
                     if (sfd.ShowDialog() == DialogResult.OK)
                     {
@@ -522,7 +731,7 @@ namespace VehicleWeightMeasurementSystemDemo
 
                         using (var wb = new XLWorkbook())
                         {
-                            var ws = wb.Worksheets.Add(dt, "Vehicles");
+                            var ws = wb.Worksheets.Add(dt, "خودروها");
 
                             List<Bitmap?>? plateImages = null;
 
@@ -584,14 +793,14 @@ namespace VehicleWeightMeasurementSystemDemo
                             }
                         }
 
-                        MessageBox.Show("Export completed successfully.", "Success",
+                        MessageBox.Show("خروجی اکسل با موفقیت ذخیره شد.", "موفق",
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Generationg excel file error: {ex.Message}", "Error",
+                MessageBox.Show(this, $"خطا در ایجاد فایل اکسل: {ex.Message}", "خطا",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
@@ -701,29 +910,29 @@ namespace VehicleWeightMeasurementSystemDemo
         public DataTable ToDataTable(List<VehicleReportDto> list)
         {
             var dt = new DataTable();
-            dt.Columns.Add("Seq");
-            dt.Columns.Add("PlateImage");
-            dt.Columns.Add("Plate");
-            dt.Columns.Add("Speed");
-            dt.Columns.Add("Line");
-            dt.Columns.Add("Axle Count");
-            dt.Columns.Add("W1(kg)");
-            dt.Columns.Add("W2(kg)");
-            dt.Columns.Add("W3(kg)");
-            dt.Columns.Add("W4(kg)");
-            dt.Columns.Add("W5(kg)");
-            dt.Columns.Add("W6(kg)");
-            dt.Columns.Add("ADC1");
-            dt.Columns.Add("ADC2");
-            dt.Columns.Add("ADC3");
-            dt.Columns.Add("ADC4");
-            dt.Columns.Add("TotalWeight");
-            dt.Columns.Add("Axle12(m)");
-            dt.Columns.Add("Axle23(m)");
-            dt.Columns.Add("Axle34(m)");
-            dt.Columns.Add("Axle45(m)");
-            dt.Columns.Add("Axle56(m)");
-            dt.Columns.Add("Date");
+            dt.Columns.Add("ردیف");
+            dt.Columns.Add("تصویر پلاک");
+            dt.Columns.Add("شماره پلاک");
+            dt.Columns.Add("سرعت");
+            dt.Columns.Add("خط");
+            dt.Columns.Add("تعداد محور");
+            dt.Columns.Add("وزن محور ۱ (kg)");
+            dt.Columns.Add("وزن محور ۲ (kg)");
+            dt.Columns.Add("وزن محور ۳ (kg)");
+            dt.Columns.Add("وزن محور ۴ (kg)");
+            dt.Columns.Add("وزن محور ۵ (kg)");
+            dt.Columns.Add("وزن محور ۶ (kg)");
+            dt.Columns.Add("ADC ۱");
+            dt.Columns.Add("ADC ۲");
+            dt.Columns.Add("ADC ۳");
+            dt.Columns.Add("ADC ۴");
+            dt.Columns.Add("وزن کل (kg)");
+            dt.Columns.Add("فاصله ۱-۲ (m)");
+            dt.Columns.Add("فاصله ۲-۳ (m)");
+            dt.Columns.Add("فاصله ۳-۴ (m)");
+            dt.Columns.Add("فاصله ۴-۵ (m)");
+            dt.Columns.Add("فاصله ۵-۶ (m)");
+            dt.Columns.Add("تاریخ و زمان");
 
             foreach (var v in list)
             {
@@ -824,8 +1033,8 @@ namespace VehicleWeightMeasurementSystemDemo
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Error loading report: {ex.Message}",
-                    "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, $"خطا در بارگذاری گزارش: {ex.Message}",
+                    "خطا", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -835,15 +1044,23 @@ namespace VehicleWeightMeasurementSystemDemo
             }
         }
 
+        private static string FormatPersianNumber(int value)
+        {
+            string formatted = value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                .Replace(",", "٬");
+            return IranianPlateHelper.ToPersianDigits(formatted);
+        }
+
         private void UpdatePagerState()
         {
             _lblPageInfo.Text = _totalCount == 0
-                ? "No Record Found"
-                : $"Page {_currentPage} From {TotalPages}  |  Total Count: {_totalCount:N0}";
+                ? "اطلاعاتی یافت نشد"
+                : $"صفحه {FormatPersianNumber(_currentPage)} از {FormatPersianNumber(TotalPages)}  |  تعداد کل: {FormatPersianNumber(_totalCount)}";
 
             _btnFirst.Enabled = _btnPrev.Enabled = _currentPage > 1;
             _btnNext.Enabled = _btnLast.Enabled = _currentPage < TotalPages;
             _cmbPageSize.Enabled = true;
+            LayoutPager();
         }
 
         private void _btnFirst_Click(object sender, EventArgs e)
@@ -866,7 +1083,7 @@ namespace VehicleWeightMeasurementSystemDemo
             GoToPage(TotalPages);
         }
 
-        private  async void _cmbPageSize_SelectedIndexChanged(object sender, EventArgs e)
+        private async void _cmbPageSize_SelectedIndexChanged(object sender, EventArgs e)
         {
             if (_cmbPageSize.SelectedItem is int size)
             {
@@ -876,7 +1093,6 @@ namespace VehicleWeightMeasurementSystemDemo
             }
         }
 
-
-
+     
     }
 }
