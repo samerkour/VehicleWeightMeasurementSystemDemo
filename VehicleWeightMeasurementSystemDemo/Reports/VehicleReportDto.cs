@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
+using VehicleWeightMeasurementSystemDemo.Controls;
 
 namespace VehicleWeightMeasurementSystemDemo.Reports
 {
@@ -12,6 +13,14 @@ namespace VehicleWeightMeasurementSystemDemo.Reports
         public DateTime Timestamp { get; set; }
 
         public string PlateNumber { get; set; }
+
+        /// <summary>
+        /// Normalized plate text for UI/export display only. The original
+        /// <see cref="PlateNumber"/> value is kept untouched for filtering,
+        /// sorting, pagination and database operations.
+        /// </summary>
+        public string PlateNumberDisplay =>
+            IranianPlateHelper.NormalizeStoredPlateForDisplay(PlateNumber);
 
         public System.Drawing.Image? PlateImage { get; set; }
 

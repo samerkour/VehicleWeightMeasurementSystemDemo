@@ -251,12 +251,114 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
         }
 
         /// <summary>
-        /// Canonical comparison key: ASCII digits, canonical Persian letters,
-        /// invisible/separator/whitespace characters removed, lower-cased and
-        /// Latin "iran" mapped to "ایران". Meaningful letters and digits are
-        /// preserved in their original order.
+        /// Display normalization: returns a readable Iranian plate with Persian
+        /// digits and single meaningful spaces between components, preserving
+        /// the standard section order (for example "۶۸ ایران ۱۱۴ ع ۹۸").
+        /// This is intentionally independent from search normalization and is
+        /// never used for database matching.
         /// </summary>
-        public static string NormalizeForComparison(string? input)
+        public static string NormalizePlateForDisplay(string? plate)
+        {
+            if (string.IsNullOrWhiteSpace(plate))
+                return string.Empty;
+
+            if (NormalizePlateForSearch(plate).Length == 0)
+                return string.Empty;
+
+            if (!TryParsePlate(plate, out PlateSections sections))
+                return plate.Trim();
+
+            return NormalizePlateForDisplay(sections, MentionsIran(plate));
+        }
+
+        /// <summary>
+        /// Display normalization for a plate read from the database. The database
+        /// stores the leading and trailing two-digit sections in reverse order
+        /// (p4 ... p1), so those two sections are swapped once for presentation.
+        /// The middle sections are left untouched and the raw stored value is
+        /// never modified; computing the display from the raw value on every bind
+        /// also prevents double-swapping.
+        /// </summary>
+        public static string NormalizeStoredPlateForDisplay(string? plate)
+        {
+            if (string.IsNullOrWhiteSpace(plate))
+                return string.Empty;
+
+            if (NormalizePlateForSearch(plate).Length == 0)
+                return string.Empty;
+
+            if (!TryParsePlate(plate, out PlateSections sections))
+                return plate.Trim();
+
+            return NormalizePlateForDisplay(SwapStoredPlateEnds(sections), MentionsIran(plate));
+        }
+
+        private static PlateSections SwapStoredPlateEnds(PlateSections sections)
+        {
+            if (string.IsNullOrEmpty(sections.Part1) || string.IsNullOrEmpty(sections.Part3))
+                return sections;
+
+            return sections with { Part1 = sections.Part3, Part3 = sections.Part1 };
+        }
+
+        /// <summary>
+        /// Display normalization for already parsed logical sections. The
+        /// country label is kept between the leading two-digit number and the
+        /// remaining sections when present.
+        /// </summary>
+        internal static string NormalizePlateForDisplay(PlateSections sections, bool includeIran)
+        {
+            string p1 = ToPersianDigits(sections.Part1);
+            string p2 = ToPersianDigits(sections.Part2);
+            string letter = NormalizeLetters(sections.Letter);
+            string p3 = ToPersianDigits(sections.Part3);
+
+            bool hasFollowing = !string.IsNullOrEmpty(p2) ||
+                                !string.IsNullOrEmpty(letter) ||
+                                !string.IsNullOrEmpty(p3);
+
+            var parts = new List<string>(5);
+            if (!string.IsNullOrEmpty(p1))
+                parts.Add(p1);
+
+            if (includeIran && (!string.IsNullOrEmpty(p1) || hasFollowing))
+                parts.Add(IranLabel);
+
+            if (!string.IsNullOrEmpty(p2))
+                parts.Add(p2);
+            if (!string.IsNullOrEmpty(letter))
+                parts.Add(letter);
+            if (!string.IsNullOrEmpty(p3))
+                parts.Add(p3);
+
+            return string.Join(" ", parts);
+        }
+
+        /// <summary>
+        /// Display normalization for parsed sections using the standard
+        /// Iranian layout: two digits, ایران, three digits, letter, two digits.
+        /// </summary>
+        public static string NormalizePlateForDisplay(PlateSections sections)
+        {
+            bool hasFollowing = !string.IsNullOrEmpty(sections.Part2) ||
+                                !string.IsNullOrEmpty(sections.Letter) ||
+                                !string.IsNullOrEmpty(sections.Part3);
+            bool includeIran = !string.IsNullOrEmpty(sections.Part1) && hasFollowing;
+            return NormalizePlateForDisplay(sections, includeIran);
+        }
+
+        private static bool MentionsIran(string input) =>
+            CleanForParsing(input).Contains(IranLabel, StringComparison.Ordinal);
+
+        /// <summary>
+        /// Search normalization: converts Persian/Arabic digits to ASCII
+        /// digits, maps Arabic character variants to canonical Persian plate
+        /// letters, removes whitespace/separators/invisible formatting and
+        /// lower-cases Latin letters. Persian "ایران" is preserved, while Latin
+        /// "iran" stays lower-cased here; country-name equivalence is applied
+        /// only in comparison terms (<see cref="NormalizeForComparison"/>).
+        /// </summary>
+        public static string NormalizePlateForSearch(string? input)
         {
             if (string.IsNullOrWhiteSpace(input))
                 return string.Empty;
@@ -264,7 +366,7 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
             var sb = new StringBuilder(input.Length);
             foreach (char c in input)
             {
-                if (RemovedCharSet.Contains(c))
+                if (RemovedCharSet.Contains(c) || char.IsWhiteSpace(c))
                     continue;
 
                 char mapped = c;
@@ -277,25 +379,205 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
                     sb.Append(mapped);
             }
 
-            return sb.ToString().ToLowerInvariant().Replace("iran", IranLabel);
+            return sb.ToString().ToLowerInvariant();
         }
+
+        /// <summary>
+        /// Canonical comparison key used for stored plates and SQL predicates:
+        /// the search-normalized value with Latin "iran" mapped to the Persian
+        /// country label. Meaningful letters and digits are preserved in order.
+        /// </summary>
+        public static string NormalizeForComparison(string? input) =>
+            NormalizePlateForSearch(input).Replace("iran", IranLabel, StringComparison.Ordinal);
 
         /// <summary>Backwards-compatible alias for the comparison normalizer.</summary>
         public static string NormalizePlate(string? input) => NormalizeForComparison(input);
 
+        // Component permutations are limited to small queries (adjacent
+        // components entered in either order) so SQL predicates stay bounded.
+        private const int MaxPermutedSearchTokens = 3;
+
         /// <summary>
-        /// Search matching: empty/whitespace search matches everything; otherwise
-        /// the normalized stored plate must contain the normalized search sequence.
-        /// This supports full, partial, per-section and separator-free queries.
+        /// Builds the bounded set of comparison-normalized query terms. A
+        /// multi-component query up to three components also gets its component
+        /// order permutations so "ع ۱۱۴" and "۱۱۴ ع" both match, while longer
+        /// full-plate queries use their direct compact term.
         /// </summary>
-        public static bool Matches(string? storedPlate, string? searchInput)
+        internal static IReadOnlyList<string> GetSearchTerms(string? input)
         {
-            string term = NormalizeForComparison(searchInput);
-            if (term.Length == 0)
+            List<string> tokens = SplitSearchTokens(input);
+            if (tokens.Count == 0)
+                return Array.Empty<string>();
+
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            void AddOrdering(IReadOnlyList<string> ordering)
+            {
+                string term = string.Concat(ordering)
+                    .Replace("iran", IranLabel, StringComparison.Ordinal);
+                if (term.Length > 0 && seen.Add(term))
+                    result.Add(term);
+            }
+
+            if (tokens.Count <= MaxPermutedSearchTokens)
+            {
+                foreach (List<string> ordering in PermuteTokens(tokens))
+                    AddOrdering(ordering);
+            }
+            else
+            {
+                AddOrdering(tokens);
+
+                // Database plates store the two-digit end sections in reverse
+                // order. A full plate query typed in the corrected display
+                // order must match the stored raw order as well.
+                if (TryGetSwappedFullPlateOrdering(tokens, out List<string> swappedOrdering))
+                    AddOrdering(swappedOrdering);
+            }
+
+            return result;
+        }
+
+        private static bool TryGetSwappedFullPlateOrdering(
+            IReadOnlyList<string> tokens,
+            out List<string> swapped)
+        {
+            swapped = null!;
+
+            if (tokens.Count != 5)
+                return false;
+
+            if (!string.Equals(tokens[1], IranLabel, StringComparison.Ordinal))
+                return false;
+
+            if (!IsAllDigits(tokens[0]) || tokens[0].Length != 2 ||
+                !IsAllDigits(tokens[2]) || tokens[2].Length != 3 ||
+                !IsAllLetters(tokens[3]) ||
+                !IsAllDigits(tokens[4]) || tokens[4].Length != 2)
+            {
+                return false;
+            }
+
+            swapped = new List<string>(5)
+            {
+                tokens[4],
+                IranLabel,
+                tokens[2],
+                tokens[3],
+                tokens[0]
+            };
+            return true;
+        }
+
+        private static List<string> SplitSearchTokens(string? input)
+        {
+            var tokens = new List<string>();
+            if (string.IsNullOrWhiteSpace(input))
+                return tokens;
+
+            string cleaned = CleanForParsing(input);
+            if (cleaned.Length == 0)
+                return tokens;
+
+            var current = new StringBuilder();
+            bool? currentIsDigit = null;
+
+            void Flush()
+            {
+                if (current.Length == 0)
+                    return;
+                tokens.Add(current.ToString().ToLowerInvariant());
+                current.Clear();
+                currentIsDigit = null;
+            }
+
+            for (int i = 0; i < cleaned.Length;)
+            {
+                if (cleaned[i] == ' ')
+                {
+                    Flush();
+                    i++;
+                    continue;
+                }
+
+                if (string.CompareOrdinal(cleaned, i, IranLabel, 0, IranLabel.Length) == 0)
+                {
+                    Flush();
+                    tokens.Add(IranLabel);
+                    i += IranLabel.Length;
+                    continue;
+                }
+
+                char c = cleaned[i];
+                if (!char.IsLetterOrDigit(c))
+                {
+                    i++;
+                    continue;
+                }
+
+                bool isDigit = c >= '0' && c <= '9';
+                if (current.Length > 0 && currentIsDigit != isDigit)
+                    Flush();
+
+                current.Append(c);
+                currentIsDigit = isDigit;
+                i++;
+            }
+
+            Flush();
+            return tokens;
+        }
+
+        private static IEnumerable<List<string>> PermuteTokens(List<string> tokens, int start = 0)
+        {
+            if (start >= tokens.Count)
+            {
+                yield return new List<string>(tokens);
+                yield break;
+            }
+
+            for (int i = start; i < tokens.Count; i++)
+            {
+                (tokens[start], tokens[i]) = (tokens[i], tokens[start]);
+                foreach (List<string> permutation in PermuteTokens(tokens, start + 1))
+                    yield return permutation;
+                (tokens[start], tokens[i]) = (tokens[i], tokens[start]);
+            }
+        }
+
+        internal static bool MatchesNormalizedTerms(string? storedPlate, IReadOnlyList<string> normalizedTerms)
+        {
+            if (normalizedTerms == null || normalizedTerms.Count == 0)
                 return true;
 
             string normalizedPlate = NormalizeForComparison(storedPlate);
-            return normalizedPlate.Contains(term, StringComparison.Ordinal);
+            if (normalizedPlate.Length == 0)
+                return false;
+
+            foreach (string term in normalizedTerms)
+            {
+                if (!string.IsNullOrEmpty(term) &&
+                    normalizedPlate.Contains(term, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Search matching: empty/whitespace search matches everything; otherwise
+        /// the normalized stored plate must contain one of the bounded normalized
+        /// search terms. This supports full, partial, per-section and
+        /// separator-free queries, including adjacent components entered in a
+        /// different order (for example "ع ۱۱۴").
+        /// </summary>
+        public static bool Matches(string? storedPlate, string? searchInput)
+        {
+            IReadOnlyList<string> terms = GetSearchTerms(searchInput);
+            return MatchesNormalizedTerms(storedPlate, terms);
         }
 
         public static string FormatDisplay(string? part1, string? part2, string? letter, string? part3)

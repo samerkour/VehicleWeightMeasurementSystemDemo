@@ -85,6 +85,7 @@ namespace VehicleWeightMeasurementSystemDemo
         {
             dgvVehicles.AutoGenerateColumns = false;
             dgvVehicles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            dgvVehicles.RightToLeft = RightToLeft.Yes;
             dgvVehicles.Columns.Clear();
 
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
@@ -108,7 +109,8 @@ namespace VehicleWeightMeasurementSystemDemo
             {
                 Name = "PlateNumber",
                 HeaderText = "شماره پلاک",
-                DataPropertyName = "PlateNumber",
+                DataPropertyName = nameof(VehicleReportDto.PlateNumberDisplay),
+                CellTemplate = new LeftToRightPlateCell(),
                 FillWeight = 20
             });
 
@@ -659,14 +661,20 @@ namespace VehicleWeightMeasurementSystemDemo
             if (string.IsNullOrEmpty(column.DataPropertyName))
                 return;
 
+            // Sorting always uses the original database-backed property, never
+            // the display-normalized plate string.
+            string sortProperty = column.DataPropertyName == nameof(VehicleReportDto.PlateNumberDisplay)
+                ? nameof(VehicleReportDto.PlateNumber)
+                : column.DataPropertyName;
+
             // اگر روی همان ستون کلیک شد، جهت عوض می‌شود؛ در غیر این صورت نزولی
-            if (_sortProperty == column.DataPropertyName)
+            if (_sortProperty == sortProperty)
                 _sortDirection = _sortDirection == ListSortDirection.Ascending
                     ? ListSortDirection.Descending
                     : ListSortDirection.Ascending;
             else
             {
-                _sortProperty = column.DataPropertyName;
+                _sortProperty = sortProperty;
                 _sortDirection = ListSortDirection.Descending;
             }
 
@@ -705,7 +713,8 @@ namespace VehicleWeightMeasurementSystemDemo
                 from, to, cmbLine.SelectedItem as int?,
                 txtPlate.Text, (double)nudMinWeight.Value,
                 (double)nudMaxWeight.Value, chkOverweight.Checked,
-                page: 1, pageSize: int.MaxValue, hasPlate: chkHasPlate.Checked);
+                page: 1, pageSize: int.MaxValue, hasPlate: chkHasPlate.Checked,
+                includeToDateWholeDay: true);
                 var data = result.Items;
 
                 if (data.Count == 0)
@@ -939,7 +948,7 @@ namespace VehicleWeightMeasurementSystemDemo
                 dt.Rows.Add(
                     v.Id,
                     "",
-                    v.PlateNumber,
+                    IranianPlateHelper.NormalizeStoredPlateForDisplay(v.PlateNumber),
                     v.Speed,
                     v.LineName,
                     v.AxleCount,
@@ -997,7 +1006,8 @@ namespace VehicleWeightMeasurementSystemDemo
                     chkOverweight.Checked,
                     _currentPage,
                     _pageSize,
-                    chkHasPlate.Checked);
+                    chkHasPlate.Checked,
+                    includeToDateWholeDay: true);
 
                 _totalCount = total;
 
@@ -1049,6 +1059,51 @@ namespace VehicleWeightMeasurementSystemDemo
             string formatted = value.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
                 .Replace(",", "٬");
             return IranianPlateHelper.ToPersianDigits(formatted);
+        }
+
+        /// <summary>
+        /// Prepares the display-only text painted in the plate cell so the
+        /// components stay in the required left-to-right order even though
+        /// the report grid is right-to-left. LRE/PDF establish a left-to-right
+        /// embedding and LRM before each space (after each component) keeps
+        /// the components in logical order. The cell's Value/FormattedValue
+        /// remains the plain normalized display string without these controls.
+        /// </summary>
+        internal static string BuildLeftToRightPlatePaintText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
+
+            return "\u202A" + text.Replace(" ", "\u200E ") + "\u202C";
+        }
+
+        /// <summary>
+        /// Paints the plate cell left-to-right (required component order) even
+        /// though the report grid itself is right-to-left.
+        /// </summary>
+        private sealed class LeftToRightPlateCell : DataGridViewTextBoxCell
+        {
+            protected override void Paint(
+                Graphics graphics,
+                Rectangle clipBounds,
+                Rectangle cellBounds,
+                int rowIndex,
+                DataGridViewElementStates cellState,
+                object? value,
+                object? formattedValue,
+                string? errorText,
+                DataGridViewCellStyle cellStyle,
+                DataGridViewAdvancedBorderStyle advancedBorderStyle,
+                DataGridViewPaintParts paintParts)
+            {
+                object? ltrValue = formattedValue is string text && text.Length > 0
+                    ? BuildLeftToRightPlatePaintText(text)
+                    : formattedValue;
+
+                base.Paint(
+                    graphics, clipBounds, cellBounds, rowIndex, cellState,
+                    value, ltrValue, errorText, cellStyle, advancedBorderStyle, paintParts);
+            }
         }
 
         private void UpdatePagerState()

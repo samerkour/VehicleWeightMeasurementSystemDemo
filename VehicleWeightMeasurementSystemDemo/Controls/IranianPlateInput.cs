@@ -10,7 +10,10 @@ using VehicleWeightMeasurementSystemDemo.Theming;
 namespace VehicleWeightMeasurementSystemDemo.Controls
 {
     /// <summary>
-    /// Reusable segmented input styled as an Iranian vehicle plate:
+    /// Reusable segmented input styled as an Iranian vehicle plate.
+    /// The visual layout is always left-to-right:
+    /// part3 (2 digits) | letter | part2 (3 digits) | ایران | part1 (2 digits),
+    /// regardless of the parent form's RTL settings. The logical value remains
     /// part1 (2 digits) | ایران | part2 (3 digits) | letter | part3 (2 digits).
     /// The Iranian section is green, the Persian letter section is highlighted,
     /// and every section has a visible border. Accepts Persian, Arabic and
@@ -56,18 +59,19 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
             Padding = new Padding(4);
             MinimumSize = new Size(250, 38);
 
-            _part1 = CreateSectionBox("txtPlatePart1", digitsOnly: true, maxLength: 2, tabIndex: 0);
-            _part2 = CreateSectionBox("txtPlatePart2", digitsOnly: true, maxLength: 3, tabIndex: 1);
-            _letter = CreateSectionBox("txtPlateLetter", digitsOnly: false, maxLength: 3, tabIndex: 2);
             _part3 = CreateSectionBox("txtPlatePart3", digitsOnly: true, maxLength: 2, tabIndex: 3);
+            _part2 = CreateSectionBox("txtPlatePart2", digitsOnly: true, maxLength: 3, tabIndex: 2);
+            _letter = CreateSectionBox("txtPlateLetter", digitsOnly: false, maxLength: 3, tabIndex: 1);
+            _part1 = CreateSectionBox("txtPlatePart1", digitsOnly: true, maxLength: 2, tabIndex: 0);
 
             _letter.BackColor = LetterBackground;
             _letter.ForeColor = LetterForeground;
 
-            _sep1 = CreateSeparatorLabel("lblPlateSep1");
-            _sep2 = CreateSeparatorLabel("lblPlateSep2");
-            _sep3 = CreateSeparatorLabel("lblPlateSep3");
-            _sep4 = CreateSeparatorLabel("lblPlateSep4");
+            _sep1 = CreateSeparatorLabel("lblPlateSep4");
+            _sep2 = CreateSeparatorLabel("lblPlateSep3");
+            _sep3 = CreateSeparatorLabel("lblPlateSep2");
+            _sep4 = CreateSeparatorLabel("lblPlateSep1");
+
             _iranLabel = new Label
             {
                 Name = "lblPlateIran",
@@ -93,8 +97,8 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
         }
 
         /// <summary>
-        /// Formatted plate text in the standard display format, e.g.
-        /// "۶۸ | ایران | ۱۱۴ | ع | ۹۸". Partial input returns only populated
+        /// Formatted plate text in the standard left-to-right display format,
+        /// e.g. "۶۸ ایران ۱۱۴ ع ۹۸". Partial input returns only populated
         /// sections (with the country section when a leading part exists).
         /// </summary>
         [Browsable(false)]
@@ -107,7 +111,7 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
                 if (_part1 == null || _part2 == null || _letter == null || _part3 == null)
                     return base.Text;
 
-                return IranianPlateHelper.FormatDisplay(ReadSections());
+                return IranianPlateHelper.NormalizePlateForDisplay(ReadSections());
             }
             set
             {
@@ -318,24 +322,27 @@ namespace VehicleWeightMeasurementSystemDemo.Controls
             int part2Width = (int)Math.Round(digitTotal * 3.0 / 7.0);
             int part3Width = Math.Max(1, digitTotal - part1Width - part2Width);
 
+            // Explicit physical left-to-right placement. This order is
+            // independent of the control's or parent's RightToLeft setting:
+            // part3 | letter | part2 | ایران | part1.
             int x = left;
-            Place(_part1, ref x, top, part1Width, height);
-            x += gap;
-            Place(_sep1, ref x, top, sepWidth, height);
-            x += gap;
-            Place(_iranLabel, ref x, top, iranWidth, height);
-            x += gap;
-            Place(_sep2, ref x, top, sepWidth, height);
-            x += gap;
-            Place(_part2, ref x, top, part2Width, height);
-            x += gap;
-            Place(_sep3, ref x, top, sepWidth, height);
-            x += gap;
-            Place(_letter, ref x, top, letterWidth, height);
+            Place(_part3, ref x, top, part3Width, height);
             x += gap;
             Place(_sep4, ref x, top, sepWidth, height);
             x += gap;
-            Place(_part3, ref x, top, part3Width, height);
+            Place(_letter, ref x, top, letterWidth, height);
+            x += gap;
+            Place(_sep3, ref x, top, sepWidth, height);
+            x += gap;
+            Place(_part2, ref x, top, part2Width, height);
+            x += gap;
+            Place(_sep2, ref x, top, sepWidth, height);
+            x += gap;
+            Place(_iranLabel, ref x, top, iranWidth, height);
+            x += gap;
+            Place(_sep1, ref x, top, sepWidth, height);
+            x += gap;
+            Place(_part1, ref x, top, part1Width, height);
         }
 
         private static void Place(Control control, ref int x, int y, int width, int height)

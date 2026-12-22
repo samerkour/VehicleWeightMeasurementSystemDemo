@@ -76,15 +76,12 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
             ?? throw new InvalidOperationException("String.ToLower() was not found.");
 
         /// <summary>
-        /// Builds a translatable predicate that normalizes PlateNumber inside
-        /// the database (digits, Arabic letter variants, invisible characters,
-        /// whitespace/separators) and matches the canonical search term with
-        /// Contains. This mirrors <see cref="IranianPlateHelper.NormalizeForComparison"/>
-        /// without loading rows into memory and without changing stored data.
+        /// Builds the database-side normalized plate expression (digits, Arabic
+        /// letter variants, invisible characters, whitespace/separators, lower
+        /// case and Latin "iran" → Persian label) without changing stored data.
         /// </summary>
-        private static Expression<Func<VehicleEntity, bool>> BuildPlatePredicate(string normalizedTerm)
+        private static Expression BuildNormalizedPlateExpression(Expression parameter)
         {
-            var parameter = Expression.Parameter(typeof(VehicleEntity), "x");
             Expression plate = Expression.Property(parameter, nameof(VehicleEntity.PlateNumber));
             plate = Expression.Coalesce(plate, Expression.Constant(string.Empty));
 
@@ -104,12 +101,56 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
                 Expression.Constant("iran", typeof(string)),
                 Expression.Constant(IranianPlateHelper.IranLabel, typeof(string)));
 
-            Expression contains = Expression.Call(
-                plate,
+            return plate;
+        }
+
+        private static Expression BuildPlateContainsExpression(Expression normalizedPlate, string normalizedTerm)
+        {
+            return Expression.Call(
+                normalizedPlate,
                 StringContainsMethod,
                 Expression.Constant(normalizedTerm, typeof(string)));
+        }
 
+        /// <summary>
+        /// Builds a translatable predicate that normalizes PlateNumber inside
+        /// the database (digits, Arabic letter variants, invisible characters,
+        /// whitespace/separators) and matches one canonical search term with
+        /// Contains. This mirrors <see cref="IranianPlateHelper.NormalizeForComparison"/>
+        /// without loading rows into memory and without changing stored data.
+        /// </summary>
+        private static Expression<Func<VehicleEntity, bool>> BuildPlatePredicate(string normalizedTerm)
+        {
+            var parameter = Expression.Parameter(typeof(VehicleEntity), "x");
+            Expression normalizedPlate = BuildNormalizedPlateExpression(parameter);
+            Expression contains = BuildPlateContainsExpression(normalizedPlate, normalizedTerm);
             return Expression.Lambda<Func<VehicleEntity, bool>>(contains, parameter);
+        }
+
+        /// <summary>
+        /// Same database-side normalization as <see cref="BuildPlatePredicate"/>,
+        /// OR-combined for the bounded query terms produced by
+        /// <see cref="IranianPlateHelper.GetSearchTerms"/> (for example adjacent
+        /// components entered in reverse order).
+        /// </summary>
+        private static Expression<Func<VehicleEntity, bool>> BuildPlatePredicateForTerms(
+            IReadOnlyList<string> normalizedTerms)
+        {
+            var parameter = Expression.Parameter(typeof(VehicleEntity), "x");
+            Expression normalizedPlate = BuildNormalizedPlateExpression(parameter);
+            Expression? combined = null;
+
+            foreach (string term in normalizedTerms)
+            {
+                if (string.IsNullOrEmpty(term))
+                    continue;
+
+                Expression contains = BuildPlateContainsExpression(normalizedPlate, term);
+                combined = combined == null ? contains : Expression.OrElse(combined, contains);
+            }
+
+            combined ??= Expression.Constant(false);
+            return Expression.Lambda<Func<VehicleEntity, bool>>(combined, parameter);
         }
 
         /// <summary>
@@ -119,8 +160,16 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
         /// </summary>
         private async Task<(AppDbContext Context, IQueryable<VehicleEntity> Query)> BuildSearchQuery(
             DateTime? from, DateTime? to, int? lineId, string? plate,
-            double? minWeight, double? maxWeight, bool overweight)
+            double? minWeight, double? maxWeight, bool overweight,
+            bool includeToDateWholeDay = false)
         {
+            if (from.HasValue && to.HasValue && from.Value > to.Value)
+            {
+                throw new ArgumentException(
+                    "تاریخ/زمان شروع نمی‌تواند بعد از تاریخ/زمان پایان باشد.",
+                    nameof(from));
+            }
+
             var _context = await CreateContextAsync();
             var query = _context.Vehicles.AsNoTracking().AsQueryable();
 
@@ -134,7 +183,28 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
             if (to.HasValue)
             {
                 var toValue = to.Value;
-                query = query.Where(x => x.Timestamp <= toValue);
+
+                // A date-only upper bound (midnight) or an explicit calendar-day
+                // search includes the whole ending day. Using a half-open upper
+                // bound avoids losing records with non-zero time components and
+                // avoids SQL datetime rounding at 23:59:59.9999999.
+                if (includeToDateWholeDay || toValue.TimeOfDay == TimeSpan.Zero)
+                {
+                    if (toValue.Date == DateTime.MaxValue.Date)
+                    {
+                        query = query.Where(x => x.Timestamp <= DateTime.MaxValue);
+                    }
+                    else
+                    {
+                        var endExclusive = toValue.Date.AddDays(1);
+                        query = query.Where(x => x.Timestamp < endExclusive);
+                    }
+                }
+                else
+                {
+                    // Explicit non-zero time bounds keep exact inclusive semantics.
+                    query = query.Where(x => x.Timestamp <= toValue);
+                }
             }
 
             if (lineId.HasValue && lineId.Value != 0)
@@ -145,23 +215,24 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
 
             if (!string.IsNullOrWhiteSpace(plate))
             {
-                string term = IranianPlateHelper.NormalizeForComparison(plate);
-                if (term.Length > 0)
+                IReadOnlyList<string> terms = IranianPlateHelper.GetSearchTerms(plate);
+                if (terms.Count > 0)
                 {
                     if (_context.Database.IsRelational())
                     {
                         // SQL Server (and other relational providers): normalize
-                        // inside the database and match with a parameterized term.
-                        query = query.Where(BuildPlatePredicate(term));
+                        // inside the database and match parameterized terms.
+                        query = terms.Count == 1
+                            ? query.Where(BuildPlatePredicate(terms[0]))
+                            : query.Where(BuildPlatePredicateForTerms(terms));
                     }
                     else
                     {
                         // Non-relational providers (e.g. EF InMemory in tests)
                         // cannot translate the Replace chain; evaluate with the
-                        // exact same normalization helper.
+                        // exact same normalization/term helper.
                         query = query.Where(x =>
-                            IranianPlateHelper.NormalizeForComparison(x.PlateNumber)
-                                .Contains(term));
+                            IranianPlateHelper.MatchesNormalizedTerms(x.PlateNumber, terms));
                     }
                 }
             }
@@ -189,13 +260,15 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
         public async Task<(List<VehicleReportDto> Items, int TotalCount)> SearchPagedAsync(
             DateTime? from, DateTime? to, int? lineId, string? plate,
             double? minWeight, double? maxWeight, bool overweight,
-            int page, int pageSize)
+            int page, int pageSize,
+            bool includeToDateWholeDay = false)
         {
             if (page < 1) page = 1;
             if (pageSize < 1) pageSize = 50;
 
             var (context, query) = await BuildSearchQuery(
-                from, to, lineId, plate, minWeight, maxWeight, overweight);
+                from, to, lineId, plate, minWeight, maxWeight, overweight,
+                includeToDateWholeDay);
 
             await using var _ = context;
 
@@ -452,13 +525,15 @@ namespace VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence
             bool overweight,
             int page = 1,
             int pageSize = 100,
-            bool hasPlate = false)
+            bool hasPlate = false,
+            bool includeToDateWholeDay = false)
         {
             if (page < 1) page = 1;
             if (pageSize < 1) pageSize = 100;
 
             var (context, query) = await BuildSearchQuery(
-                from, to, lineId, plate, minWeight, maxWeight, overweight);
+                from, to, lineId, plate, minWeight, maxWeight, overweight,
+                includeToDateWholeDay);
 
             await using var _ = context;
 

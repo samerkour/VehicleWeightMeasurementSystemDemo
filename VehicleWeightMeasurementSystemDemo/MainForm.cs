@@ -156,7 +156,7 @@ namespace VehicleWeightMeasurementSystemDemo
             {
                 Name = "PlateNumber",
                 HeaderText = "Plate",
-                DataPropertyName = "PlateNumber",
+                DataPropertyName = nameof(VehicleReportDto.PlateNumberDisplay),
                 FillWeight = 20
             });
 

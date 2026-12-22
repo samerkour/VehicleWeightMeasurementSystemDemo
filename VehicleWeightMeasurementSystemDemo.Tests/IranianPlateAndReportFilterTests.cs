@@ -15,6 +15,7 @@ using VehicleWeightMeasurementSystemDemo.Controls;
 using VehicleWeightMeasurementSystemDemo.Domain.Entities;
 using VehicleWeightMeasurementSystemDemo.Domain.Weighing;
 using VehicleWeightMeasurementSystemDemo.Infrastructure.Persistence;
+using VehicleWeightMeasurementSystemDemo.Reports;
 using Xunit;
 
 namespace VehicleWeightMeasurementSystemDemo.Tests
@@ -90,8 +91,269 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             }
 
             Assert.False(IranianPlateHelper.Matches(stored, "۱۱۵"));
-            Assert.False(IranianPlateHelper.Matches(stored, "۹۸ ع"));
+            Assert.False(IranianPlateHelper.Matches(stored, "۱۱۵ ع"));
+            Assert.False(IranianPlateHelper.Matches(stored, "۹۸ ب"));
+            Assert.True(IranianPlateHelper.Matches(stored, "۹۸ ع"));
             Assert.True(IranianPlateHelper.Matches(stored, "   "));
+        }
+
+        [Fact]
+        public void NormalizePlateForDisplay_FormatsStandardPlateWithSpacesAndPersianDigits()
+        {
+            const string expected = "۶۸ ایران ۱۱۴ ع ۹۸";
+
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("۶۸ ایران ۱۱۴ ع ۹۸"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("68 ایران 114 ع 98"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("٦٨ ايران ١١٤ ع ٩٨"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("68|ایران|114|ع|98"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay(" 68 / IRAN / 114 / ع / 98 "));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("۶۸ایران۱۱۴ع۹۸"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForDisplay("\u200F۶۸ ایران ۱۱۴ ع ۹۸"));
+
+            // Second required example and incomplete/unrecognized values.
+            Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴",
+                IranianPlateHelper.NormalizePlateForDisplay("58 ایران 362 ص 44"));
+            Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴",
+                IranianPlateHelper.NormalizePlateForDisplay("\u200F٥٨ ایران ٣٦٢ ص ٤٤"));
+            Assert.Equal("ع ۹۸", IranianPlateHelper.NormalizePlateForDisplay("ع ۹۸"));
+            Assert.Equal("۱۱۴ ع", IranianPlateHelper.NormalizePlateForDisplay("۱۱۴ ع"));
+            Assert.Equal("TEST-12", IranianPlateHelper.NormalizePlateForDisplay("TEST-12"));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForDisplay(null));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForDisplay("   "));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForDisplay("|||"));
+
+            // Display normalization keeps meaningful spaces and is independent
+            // from the compact search representation.
+            Assert.NotEqual(expected, IranianPlateHelper.NormalizePlateForSearch("۶۸ ایران ۱۱۴ ع ۹۸"));
+        }
+
+        [Fact]
+        public void NormalizeStoredPlateForDisplay_SwapsOnlyLeadingAndTrailingSections()
+        {
+            Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸",
+                IranianPlateHelper.NormalizeStoredPlateForDisplay("۶۸ ایران ۱۱۴ ع ۹۸"));
+            Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸",
+                IranianPlateHelper.NormalizeStoredPlateForDisplay("\u200F٦٨-ايران-١١٤-ع-٩٨"));
+            Assert.Equal("۱۸ ایران ۲۴۴ س ۱۱",
+                IranianPlateHelper.NormalizeStoredPlateForDisplay("۱۱ ایران ۲۴۴ س ۱۸"));
+            Assert.Equal("۴۴ ایران ۳۶۲ ص ۵۸",
+                IranianPlateHelper.NormalizeStoredPlateForDisplay("58 ایران 362 ص 44"));
+
+            // Partial/unrecognized values keep their existing display behavior.
+            Assert.Equal("ع ۹۸", IranianPlateHelper.NormalizeStoredPlateForDisplay("ع ۹۸"));
+            Assert.Equal("۱۱۴ ع", IranianPlateHelper.NormalizeStoredPlateForDisplay("۱۱۴ ع"));
+            Assert.Equal("TEST-12", IranianPlateHelper.NormalizeStoredPlateForDisplay("TEST-12"));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizeStoredPlateForDisplay(null));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizeStoredPlateForDisplay("   "));
+
+            // Generic display normalization used by the input control is not swapped.
+            Assert.Equal("۶۸ ایران ۱۱۴ ع ۹۸",
+                IranianPlateHelper.NormalizePlateForDisplay("۶۸ ایران ۱۱۴ ع ۹۸"));
+
+            var dto = new VehicleReportDto { PlateNumber = "۶۸ ایران ۱۱۴ ع ۹۸" };
+            Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸", dto.PlateNumberDisplay);
+            Assert.Equal("۶۸ ایران ۱۱۴ ع ۹۸", dto.PlateNumber);
+            Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸", dto.PlateNumberDisplay);
+        }
+
+        [Fact]
+        public void LeftToRightPlatePaintText_ForcesComponentOrderInRtlGrid()
+        {
+            const string display = "۵۸ ایران ۳۶۲ ص ۴۴";
+            string paintText = VehicleReportForm.BuildLeftToRightPlatePaintText(display);
+
+            Assert.Equal(
+                "\u202A۵۸\u200E ایران\u200E ۳۶۲\u200E ص\u200E ۴۴\u202C",
+                paintText);
+            // The plain display string stays free of invisible controls for
+            // cell Value/FormattedValue, sorting and Excel export.
+            Assert.Equal(display, IranianPlateHelper.NormalizePlateForDisplay("58 ایران 362 ص 44"));
+            Assert.Equal(string.Empty, VehicleReportForm.BuildLeftToRightPlatePaintText(""));
+            Assert.Equal("\u202ATEST-12\u202C", VehicleReportForm.BuildLeftToRightPlatePaintText("TEST-12"));
+        }
+
+        [Fact]
+        public void NormalizePlateForSearch_ProducesIndependentComparisonFriendlyForm()
+        {
+            Assert.Equal("ع98", IranianPlateHelper.NormalizePlateForSearch("ع ۹۸"));
+            Assert.Equal("114ع", IranianPlateHelper.NormalizePlateForSearch("۱۱۴ ع"));
+            Assert.Equal("68ایران", IranianPlateHelper.NormalizePlateForSearch("۶۸ ایران"));
+            Assert.Equal("114ع98", IranianPlateHelper.NormalizePlateForSearch("114 ع 98"));
+            Assert.Equal("68iran114", IranianPlateHelper.NormalizePlateForSearch("68iran114"));
+            Assert.Equal("ع98", IranianPlateHelper.NormalizePlateForSearch("ع98"));
+            Assert.Equal("68iran114", IranianPlateHelper.NormalizePlateForSearch("  68 IrAn 114 "));
+            Assert.Equal("68iran114", IranianPlateHelper.NormalizePlateForSearch("68 IRAN 114"));
+
+            // Persian, Arabic and English digits normalize identically.
+            const string expected = "68ایران114ع98";
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForSearch("۶۸ ایران ۱۱۴ ع ۹۸"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForSearch("68 ایران 114 ع 98"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForSearch("٦٨ ايران ١١٤ ع ٩٨"));
+            Assert.Equal(expected, IranianPlateHelper.NormalizePlateForSearch("\u200F۶۸/ایران-۱۱۴|ع_۹۸"));
+
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForSearch(null));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForSearch(""));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForSearch(" \t\r\n "));
+            Assert.Equal(string.Empty, IranianPlateHelper.NormalizePlateForSearch("||| / - _"));
+        }
+
+        [Fact]
+        public void Matches_RequiredSearchExamplesAndUnrelatedPlates()
+        {
+            const string stored = "۶۸ ایران ۱۱۴ ع ۹۸";
+            const string storedArabic = "\u200F٦٨-ايران-١١٤-ع-٩٨";
+
+            string[] requiredQueries =
+            {
+                "ع ۹۸",
+                "ع ۱۱۴",
+                "۱۱۴ ع",
+                "۶۸ ایران",
+                "۶۸ ایران ۱۱۴ ع ۹۸",
+                "۹۸ ایران ۱۱۴ ع ۶۸",
+                "98 ایران 114 ع 68",
+                "٩٨ ايران ١١٤ ع ٦٨",
+                "114 ع 98",
+                "68iran114",
+                "ع98",
+                " ع ۹۸ ",
+                "ع ٩٨",
+                "68 ایران 114 ع 98"
+            };
+
+            foreach (string query in requiredQueries)
+            {
+                Assert.True(IranianPlateHelper.Matches(stored, query),
+                    $"Expected '{query}' to match '{stored}'.");
+                Assert.True(IranianPlateHelper.Matches(storedArabic, query),
+                    $"Expected '{query}' to match '{storedArabic}'.");
+            }
+
+            // Digit/character/whitespace variants of the stored value are equivalent.
+            string[] storedVariants =
+            {
+                "۶۸ ایران ۱۱۴ ع ۹۸",
+                "68 ایران 114 ع 98",
+                "٦٨ ايران ١١٤ ع ٩٨",
+                "68 IRAN 114 ع 98"
+            };
+
+            foreach (string variant in storedVariants)
+            {
+                Assert.True(IranianPlateHelper.Matches(variant, "ع ۹۸"));
+                Assert.True(IranianPlateHelper.Matches(variant, "ع ۱۱۴"));
+                Assert.True(IranianPlateHelper.Matches(variant, "68iran114"));
+            }
+
+            // Unrelated plates and unrelated components must not match.
+            Assert.False(IranianPlateHelper.Matches(stored, "۱۲ ایران ۳۴۵ ب ۶۷"));
+            Assert.False(IranianPlateHelper.Matches(stored, "۱۱۵"));
+            Assert.False(IranianPlateHelper.Matches(stored, "۶۸ ایران ۱۱۴ ب ۹۸"));
+            Assert.False(IranianPlateHelper.Matches("۱۲ ایران ۳۴۵ ب ۶۷", "۶۸ ایران ۱۱۴ ع ۹۸"));
+
+            // Null/empty/whitespace values are safe.
+            Assert.False(IranianPlateHelper.Matches(null, "۶۸ ایران"));
+            Assert.True(IranianPlateHelper.Matches(null, ""));
+            Assert.True(IranianPlateHelper.Matches(null, "   "));
+            Assert.True(IranianPlateHelper.Matches(stored, ""));
+            Assert.True(IranianPlateHelper.Matches(stored, "   "));
+        }
+
+        [Fact]
+        public async Task SearchAsync_MatchesAllRequiredPlateQueriesAndPreservesStoredValues()
+        {
+            var options = CreateOptions();
+            const string targetPlate = "\u200F۶۸ ایران ۱۱۴ ع ۹۸";
+            const string unrelatedPlate = "\u200F۱۲ ایران ۳۴۵ ب ۶۷";
+            var timestamp = new DateTime(2026, 12, 1, 10, 0, 0);
+
+            await using (var context = new AppDbContext(options))
+            {
+                await context.Database.EnsureCreatedAsync();
+                context.Vehicles.RemoveRange(context.Vehicles);
+                context.Vehicles.AddRange(
+                    NewVehicle(timestamp, targetPlate, 25000),
+                    NewVehicle(timestamp.AddHours(1), unrelatedPlate, 22000),
+                    NewVehicle(timestamp.AddHours(2), null, 21000));
+                await context.SaveChangesAsync();
+            }
+
+            var repository = new SqlRepository(new TestDbContextFactory(options));
+
+            string[] requiredQueries =
+            {
+                "ع ۹۸",
+                "ع ۱۱۴",
+                "۱۱۴ ع",
+                "۶۸ ایران",
+                "۶۸ ایران ۱۱۴ ع ۹۸",
+                "۹۸ ایران ۱۱۴ ع ۶۸",
+                "98 ایران 114 ع 68",
+                "٩٨ ايران ١١٤ ع ٦٨",
+                "114 ع 98",
+                "68iran114",
+                "ع98",
+                " ع ۹۸ ",
+                "ع ٩٨",
+                "68 ایران 114 ع 98"
+            };
+
+            foreach (string query in requiredQueries)
+            {
+                var (items, total) = await repository.SearchAsync(
+                    null, null, lineId: null, plate: query,
+                    minWeight: null, maxWeight: null, overweight: false);
+
+                Assert.Equal(1, total);
+                Assert.Equal(targetPlate, Assert.Single(items).PlateNumber);
+            }
+
+            // Clearing the plate filter restores all rows (including null plate).
+            foreach (string? blank in new string?[] { null, "", "   " })
+            {
+                var (items, total) = await repository.SearchAsync(
+                    null, null, lineId: null, plate: blank,
+                    minWeight: null, maxWeight: null, overweight: false);
+
+                Assert.Equal(3, total);
+                Assert.Equal(3, items.Count);
+            }
+
+            // Search filtering never modifies the stored plate values.
+            await using (var verifyContext = new AppDbContext(options))
+            {
+                var storedPlates = verifyContext.Vehicles
+                    .OrderBy(v => v.Timestamp)
+                    .Select(v => v.PlateNumber)
+                    .ToList();
+
+                Assert.Equal(new[] { targetPlate, unrelatedPlate, null }, storedPlates);
+            }
+        }
+
+        [Fact]
+        public void BuildPlatePredicateForTerms_TranslatesToSqlServerWithOrAndLike()
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=PlateTranslationOnly;Trusted_Connection=True;TrustServerCertificate=True")
+                .Options;
+
+            using var context = new AppDbContext(options);
+            var method = typeof(SqlRepository).GetMethod(
+                "BuildPlatePredicateForTerms",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.NotNull(method);
+
+            var terms = new List<string> { "ع114", "114ع" };
+            var predicate = (System.Linq.Expressions.Expression<Func<VehicleEntity, bool>>)method!
+                .Invoke(null, new object[] { terms })!;
+
+            string sql = context.Vehicles.Where(predicate).ToQueryString();
+
+            Assert.Contains("REPLACE", sql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("COALESCE", sql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("LIKE", sql, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(" OR ", sql, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]
@@ -102,7 +364,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 using var input = new IranianPlateInput();
                 Assert.Equal(RightToLeft.Yes, input.RightToLeft);
 
-                const string expected = "۶۸ | ایران | ۱۱۴ | ع | ۹۸";
+                const string expected = "۶۸ ایران ۱۱۴ ع ۹۸";
 
                 input.Text = "۶۸ ایران ۱۱۴ ع ۹۸";
                 Assert.Equal(expected, input.Text);
@@ -129,9 +391,9 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Assert.Equal(RightToLeft.Yes, letter.RightToLeft);
                 Assert.Equal(RightToLeft.Yes, part3.RightToLeft);
 
-                Assert.True(part1.Left < iran.Left && iran.Left < part2.Left &&
-                            part2.Left < letter.Left && letter.Left < part3.Left,
-                    "Sections should remain in standard Iranian plate order.");
+                Assert.True(part3.Left < letter.Left && letter.Left < part2.Left &&
+                            part2.Left < iran.Left && iran.Left < part1.Left,
+                    "Sections should render left-to-right as part3, letter, part2, Iran, part1.");
 
                 input.Text = string.Empty;
                 Assert.Equal(string.Empty, input.Text);
@@ -189,6 +451,69 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Assert.Equal("۶۸", part1.Text);
                 Assert.Equal("۱۲۳", part2.Text);
                 Assert.Equal("۹۸", part3.Text);
+            });
+        }
+
+        [Fact]
+        public void IranianPlateInput_KeepsLeftToRightVisualOrderRegardlessOfParentRtlAndPreservesFocusOrder()
+        {
+            RunOnSta(() =>
+            {
+                foreach ((RightToLeft rtl, bool rtlLayout) in new[]
+                {
+                    (RightToLeft.Yes, true),
+                    (RightToLeft.Yes, false),
+                    (RightToLeft.No, false)
+                })
+                {
+                    using var host = new Form
+                    {
+                        RightToLeft = rtl,
+                        RightToLeftLayout = rtlLayout,
+                        StartPosition = FormStartPosition.Manual,
+                        Location = new Point(-2000, -2000),
+                        Size = new Size(500, 200)
+                    };
+                    using var input = new IranianPlateInput
+                    {
+                        Location = new Point(20, 20),
+                        Size = new Size(338, 52)
+                    };
+                    host.Controls.Add(input);
+                    host.Show();
+                    Application.DoEvents();
+
+                    var part1 = (TextBox)input.Controls.Find("txtPlatePart1", true).Single();
+                    var part2 = (TextBox)input.Controls.Find("txtPlatePart2", true).Single();
+                    var letter = (TextBox)input.Controls.Find("txtPlateLetter", true).Single();
+                    var part3 = (TextBox)input.Controls.Find("txtPlatePart3", true).Single();
+                    var iran = (Label)input.Controls.Find("lblPlateIran", true).Single();
+
+                    Assert.True(part3.Left < letter.Left && letter.Left < part2.Left &&
+                                part2.Left < iran.Left && iran.Left < part1.Left,
+                        $"Unexpected order for parent RightToLeft={rtl}, RightToLeftLayout={rtlLayout}: " +
+                        $"part3={part3.Bounds}, letter={letter.Bounds}, part2={part2.Bounds}, " +
+                        $"iran={iran.Bounds}, part1={part1.Bounds}");
+
+                    // Focus order stays logical: part1 -> letter -> part2 -> part3.
+                    var focusOrder = input.Controls.Cast<Control>()
+                        .Where(c => c.TabStop)
+                        .OrderBy(c => c.TabIndex)
+                        .Select(c => c.Name)
+                        .ToArray();
+                    Assert.Equal(
+                        new[] { "txtPlatePart1", "txtPlateLetter", "txtPlatePart2", "txtPlatePart3" },
+                        focusOrder);
+
+                    input.Text = "58 ایران 362 ص 44";
+                    Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", input.Text);
+                    Assert.Equal("۵۸", part1.Text);
+                    Assert.Equal("۳۶۲", part2.Text);
+                    Assert.Equal("ص", letter.Text);
+                    Assert.Equal("۴۴", part3.Text);
+
+                    host.Close();
+                }
             });
         }
 
@@ -254,12 +579,12 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Assert.Equal("۳۴۵", part2.Text);
                 Assert.Equal("ب", letter.Text);
                 Assert.Equal("۶۷", part3.Text);
-                Assert.Equal("۱۲ | ایران | ۳۴۵ | ب | ۶۷", input.Text);
+                Assert.Equal("۱۲ ایران ۳۴۵ ب ۶۷", input.Text);
 
                 // Compact paste with Arabic digits is also distributed.
                 input.PasteIntoSection(part1, "٦٨ايران١١٤ع٩٨");
 
-                Assert.Equal("۶۸ | ایران | ۱۱۴ | ع | ۹۸", input.Text);
+                Assert.Equal("۶۸ ایران ۱۱۴ ع ۹۸", input.Text);
             });
         }
 
@@ -615,9 +940,9 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Assert.Equal(HorizontalAlignment.Center, letter.TextAlign);
                 Assert.Equal(HorizontalAlignment.Center, part3.TextAlign);
                 Assert.Equal(ContentAlignment.MiddleCenter, iran.TextAlign);
-                Assert.True(part1.Left < iran.Left && iran.Right < part2.Left &&
-                            part2.Right < letter.Left && letter.Right < part3.Left,
-                    "Plate sections should follow the standard Iranian RTL layout without overlap.");
+                Assert.True(part3.Left < letter.Left && letter.Left < part2.Left &&
+                            part2.Left < iran.Left && iran.Left < part1.Left,
+                    "Plate sections should render left-to-right as part3, letter, part2, Iran, part1.");
 
                 var plateSections = plate.Controls.Cast<Control>().OrderBy(c => c.Left).ToArray();
                 foreach (Control section in plateSections)
@@ -699,12 +1024,80 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                 Assert.Contains("پلاک", toolTip.GetToolTip(plate));
 
                 plate.Text = "68 ایران 114 ع 98";
-                Assert.Equal("۶۸ | ایران | ۱۱۴ | ع | ۹۸", plate.Text);
+                Assert.Equal("۶۸ ایران ۱۱۴ ع ۹۸", plate.Text);
 
                 minWeight.Value = 20000;
                 maxWeight.Value = 30000;
                 Assert.Equal(20000m, minWeight.Value);
                 Assert.Equal(30000m, maxWeight.Value);
+
+                form.Close();
+            });
+        }
+
+        [Fact]
+        public void VehicleReportForm_DisplaysNormalizedPlatesLeftToRightAndKeepsRawDatabaseValue()
+        {
+            RunOnSta(() =>
+            {
+                var options = CreateOptions();
+                const string rawPlate = "\u200F۶۸ ایران ۱۱۴ ع ۹۸";
+                var timestamp = DateTime.Now.AddHours(-1);
+
+                using (var context = new AppDbContext(options))
+                {
+                    context.Database.EnsureCreated();
+                    context.Vehicles.RemoveRange(context.Vehicles);
+                    context.Vehicles.Add(NewVehicle(timestamp, rawPlate, 25000));
+                    context.SaveChanges();
+                }
+
+                var repository = new SqlRepository(new TestDbContextFactory(options));
+                using var form = new VehicleReportForm(repository, new StubPlateRecognitionService());
+                form.Show();
+                Application.DoEvents();
+
+                var grid = Assert.IsType<DataGridView>(form.Controls.Find("dgvVehicles", true).Single());
+                var search = Assert.IsType<Button>(form.Controls.Find("btnSearch", true).Single());
+                Assert.Equal("PlateNumberDisplay", grid.Columns["PlateNumber"]!.DataPropertyName);
+
+                search.PerformClick();
+                DateTime deadline = DateTime.UtcNow.AddSeconds(5);
+                while (grid.Rows.Count == 0 && DateTime.UtcNow < deadline)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                Application.DoEvents();
+
+                Assert.Equal(1, grid.Rows.Count);
+                var cell = grid.Rows[0].Cells["PlateNumber"];
+                Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸", cell.Value);
+                Assert.Equal("۹۸ ایران ۱۱۴ ع ۶۸", cell.FormattedValue);
+                Assert.Equal(
+                    "\u202A۹۸\u200E ایران\u200E ۱۱۴\u200E ع\u200E ۶۸\u202C",
+                    VehicleReportForm.BuildLeftToRightPlatePaintText(cell.FormattedValue?.ToString() ?? string.Empty));
+
+                var exportTable = form.ToDataTable(new List<VehicleWeightMeasurementSystemDemo.Reports.VehicleReportDto>
+                {
+                    new()
+                    {
+                        Id = 1,
+                        Timestamp = timestamp,
+                        PlateNumber = "\u200F۵۸ ایران ۳۶۲ ص ۴۴",
+                        LineName = "Line1",
+                        Speed = 60,
+                        TotalWeight = 10000,
+                        AxleCount = 2
+                    }
+                });
+                Assert.Equal("۴۴ ایران ۳۶۲ ص ۵۸", exportTable.Rows[0]["شماره پلاک"]);
+
+                // Display formatting never changes the stored database value.
+                using (var verifyContext = new AppDbContext(options))
+                {
+                    Assert.Equal(rawPlate, verifyContext.Vehicles.Single().PlateNumber);
+                }
 
                 form.Close();
             });
