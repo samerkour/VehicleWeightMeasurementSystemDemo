@@ -1,8 +1,15 @@
 (function () {
     'use strict';
 
-    const MAX_CLIENT_ROWS = 1200;
+    const plateSearch = window.IranianPlateSearch;
+    const MAX_CLIENT_ROWS = 200;
     const pollInterval = 5000; // 5 seconds
+    const IMAGE_MESSAGES = {
+        noImage: 'تصویری برای این خودرو ثبت نشده است.',
+        unavailable: 'فایل تصویر این خودرو در دسترس نیست.',
+        serverError: 'خطا در دریافت تصویر خودرو.',
+        networkError: 'خطا در ارتباط با سرور برای دریافت تصویر خودرو.'
+    };
     const HTML_ESCAPES = {
         '&': '&amp;',
         '<': '&lt;',
@@ -15,7 +22,7 @@
         rows: new Map(),
         sortKey: 'timestamp',
         sortDir: 'desc',
-        search: '',
+        search: [],
         violation: 'all',
         hls: null,
         camera: null,
@@ -26,7 +33,11 @@
         fallbackPollInFlight: false,
         cameraTimer: null,
         renderScheduled: false,
-        lastRenderAt: 0
+        lastRenderAt: 0,
+        imageRequestId: 0,
+        imageAbort: null,
+        imageObjectUrl: null,
+        imageLastFocus: null
     };
 
     const els = {};
@@ -69,6 +80,13 @@
         els.cameraMessage = document.getElementById('cameraMessage');
         els.cameraReconnect = document.getElementById('cameraReconnect');
         els.antiforgery = document.querySelector('input[name="__RequestVerificationToken"]');
+        els.imageModal = document.getElementById('vehicleImageModal');
+        els.imageDialog = els.imageModal ? els.imageModal.querySelector('.image-modal-dialog') : null;
+        els.imageClose = document.getElementById('vehicleImageClose');
+        els.imageLoader = document.getElementById('vehicleImageLoader');
+        els.imageImg = document.getElementById('vehicleImage');
+        els.imageMessage = document.getElementById('vehicleImageMessage');
+        els.imageMeta = document.getElementById('vehicleImageMeta');
     }
 
     function bindControls() {
@@ -92,7 +110,7 @@
         if (els.search) {
             let timer = null;
             const applySearch = function () {
-                state.search = normalizePlateForSearch(els.search.value);
+                state.search = plateSearch.buildSearchTokens(els.search.value);
                 scheduleRender();
             };
             const scheduleSearch = function () {
@@ -114,10 +132,70 @@
             els.cameraReconnect.addEventListener('click', onReconnectClick);
         }
 
+        if (els.tbody) {
+            els.tbody.addEventListener('click', function (event) {
+                const button = event.target.closest ? event.target.closest('.btn-image') : null;
+                if (!button || !els.tbody.contains(button)) {
+                    return;
+                }
+
+                event.preventDefault();
+                event.stopPropagation();
+
+                const vehicleId = Number(button.dataset.vehicleId);
+                if (Number.isInteger(vehicleId) && vehicleId > 0) {
+                    openVehicleImage(vehicleId);
+                }
+            });
+        }
+
+        if (els.imageClose) {
+            els.imageClose.addEventListener('click', closeVehicleImage);
+        }
+
+        if (els.imageModal) {
+            els.imageModal.addEventListener('click', function (event) {
+                if (event.target === els.imageModal ||
+                    (event.target.hasAttribute && event.target.hasAttribute('data-image-close'))) {
+                    closeVehicleImage();
+                }
+            });
+        }
+
+        document.addEventListener('keydown', function (event) {
+            if (!els.imageModal || els.imageModal.hidden) {
+                return;
+            }
+
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                closeVehicleImage();
+                return;
+            }
+
+            if (event.key === 'Tab' && els.imageDialog) {
+                const focusable = els.imageDialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+                if (!focusable.length) {
+                    return;
+                }
+
+                const first = focusable[0];
+                const last = focusable[focusable.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+
         // Numbers/times are formatted with the Persian locale by the browser.
         window.addEventListener('beforeunload', function () {
             stopFallbackPolling();
             destroyHls();
+            closeVehicleImage(true);
             if (state.cameraTimer) {
                 window.clearInterval(state.cameraTimer);
             }
@@ -135,7 +213,7 @@
 
     async function loadInitialRows() {
         try {
-            const response = await fetch('/api/vehicles/latest?count=300', { cache: 'no-store' });
+            const response = await fetch('/api/vehicles/latest?count=' + MAX_CLIENT_ROWS, { cache: 'no-store' });
             if (!response.ok) {
                 throw new Error('HTTP ' + response.status);
             }
@@ -153,8 +231,7 @@
 
     function replaceRows(rows) {
         state.rows.clear();
-        upsertRows(rows, false);
-        scheduleRender();
+        upsertRows(rows, true);
     }
 
     function upsertRows(rows, trim) {
@@ -213,9 +290,8 @@
         if (state.violation === 'weight' && !row.weightViolation) return false;
         if (state.violation === 'none' && (row.speedViolation || row.weightViolation)) return false;
 
-        if (state.search) {
-            const keys = plateSearchKeys(row.plateNumber);
-            if (keys[0].indexOf(state.search) === -1 && keys[1].indexOf(state.search) === -1) {
+        if (state.search.length > 0) {
+            if (!plateSearch.matchesTokens(row.plateNumber, state.search)) {
                 return false;
             }
         }
@@ -315,7 +391,7 @@
 
         return '<tr class="' + rowClass + '" data-id="' + row.id + '">' +
             '<td class="nowrap">' + formatTime(row.timestamp) + '</td>' +
-            '<td class="plate">' + escapeHtml(normalizePlate(row.plateNumber) || '—') + '</td>' +
+            '<td class="plate">' + escapeHtml(plateSearch.normalizeDisplay(row.plateNumber) || '—') + '</td>' +
             '<td class="num">' + formatNumber(row.speed, 1) + '</td>' +
             '<td class="num">' + formatNumber(row.grossWeight, 0) + '</td>' +
             '<td class="num">' + formatNumber(row.standardWeight, 0) + '</td>' +
@@ -323,11 +399,14 @@
             '<td class="num" title="' + escapeHtml(axleTitle) + '">' + formatInt(row.axleCount) + '</td>' +
             '<td class="codes">' + escapeHtml(row.crimeCodes || '—') + '</td>' +
             '<td class="badges">' + badges(row) + '</td>' +
+            '<td class="image-cell">' +
+                '<button type="button" class="btn-image" data-vehicle-id="' + Number(row.id) + '" aria-label="نمایش تصویر خودرو">نمایش تصویر</button>' +
+            '</td>' +
             '</tr>';
     }
 
     function emptyRowHtml(message) {
-        return '<tr class="empty-row"><td colspan="9">' + escapeHtml(message) + '</td></tr>';
+        return '<tr class="empty-row"><td colspan="10">' + escapeHtml(message) + '</td></tr>';
     }
 
     function badges(row) {
@@ -474,7 +553,7 @@
             state.fallbackPollInFlight = true;
             try {
                 const responses = await Promise.all([
-                    fetch('/api/vehicles/latest?count=500', { cache: 'no-store' }),
+                    fetch('/api/vehicles/latest?count=' + MAX_CLIENT_ROWS, { cache: 'no-store' }),
                     fetch('/api/vehicles/status', { cache: 'no-store' })
                 ]);
 
@@ -758,58 +837,214 @@
         }
     }
 
+    /* --------------------------------------------------------- vehicle image */
+
+    function openVehicleImage(vehicleId) {
+        if (!els.imageModal) {
+            return;
+        }
+
+        cancelVehicleImageRequest();
+        revokeImageObjectUrl();
+
+        const requestId = ++state.imageRequestId;
+        const controller = new AbortController();
+        state.imageAbort = controller;
+        state.imageLastFocus = document.activeElement;
+
+        resetImageContent();
+        if (els.imageLoader) {
+            els.imageLoader.hidden = false;
+        }
+        setText(els.imageMeta, 'شناسه رکورد: ' + formatInt(vehicleId));
+
+        els.imageModal.hidden = false;
+        document.body.classList.add('image-modal-open');
+
+        window.setTimeout(function () {
+            if (requestId === state.imageRequestId && els.imageClose) {
+                els.imageClose.focus();
+            }
+        }, 0);
+
+        loadVehicleImage(vehicleId, requestId, controller);
+    }
+
+    async function loadVehicleImage(vehicleId, requestId, controller) {
+        try {
+            const response = await fetch(
+                '/api/vehicles/' + encodeURIComponent(String(vehicleId)) + '/image',
+                {
+                    cache: 'no-store',
+                    signal: controller.signal,
+                    headers: {
+                        'Accept': 'image/jpeg, image/png, image/bmp, application/json'
+                    }
+                });
+
+            if (requestId !== state.imageRequestId) {
+                return;
+            }
+
+            if (!response.ok) {
+                let message = response.status === 404
+                    ? IMAGE_MESSAGES.noImage
+                    : response.status >= 500
+                        ? IMAGE_MESSAGES.serverError
+                        : IMAGE_MESSAGES.unavailable;
+
+                try {
+                    const data = await response.json();
+                    if (data && typeof data.message === 'string' && data.message.trim()) {
+                        message = data.message;
+                    }
+                } catch (ignored) {
+                    /* keep the status-based fallback message */
+                }
+
+                if (requestId === state.imageRequestId) {
+                    showImageMessage(requestId, message);
+                }
+                return;
+            }
+
+            const blob = await response.blob();
+            if (requestId !== state.imageRequestId) {
+                return;
+            }
+
+            if (!blob || blob.size === 0 || (blob.type && blob.type.indexOf('image/') !== 0)) {
+                showImageMessage(requestId, IMAGE_MESSAGES.unavailable);
+                return;
+            }
+
+            revokeImageObjectUrl();
+            const objectUrl = URL.createObjectURL(blob);
+            state.imageObjectUrl = objectUrl;
+
+            if (!els.imageImg) {
+                revokeImageObjectUrl();
+                showImageMessage(requestId, IMAGE_MESSAGES.unavailable);
+                return;
+            }
+
+            els.imageImg.onload = function () {
+                if (requestId !== state.imageRequestId) {
+                    return;
+                }
+                if (els.imageLoader) {
+                    els.imageLoader.hidden = true;
+                }
+                els.imageImg.hidden = false;
+            };
+
+            els.imageImg.onerror = function () {
+                if (requestId !== state.imageRequestId) {
+                    return;
+                }
+                revokeImageObjectUrl();
+                showImageMessage(requestId, IMAGE_MESSAGES.unavailable);
+            };
+
+            els.imageImg.alt = 'تصویر خودرو';
+            els.imageImg.src = objectUrl;
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return;
+            }
+            if (requestId !== state.imageRequestId) {
+                return;
+            }
+            showImageMessage(requestId, IMAGE_MESSAGES.networkError);
+        }
+    }
+
+    function showImageMessage(requestId, message) {
+        if (requestId !== state.imageRequestId) {
+            return;
+        }
+
+        if (els.imageLoader) {
+            els.imageLoader.hidden = true;
+        }
+
+        if (els.imageImg) {
+            els.imageImg.onload = null;
+            els.imageImg.onerror = null;
+            els.imageImg.hidden = true;
+        }
+
+        if (els.imageMessage) {
+            els.imageMessage.textContent = message;
+            els.imageMessage.hidden = false;
+        }
+    }
+
+    function resetImageContent() {
+        revokeImageObjectUrl();
+
+        if (els.imageImg) {
+            els.imageImg.onload = null;
+            els.imageImg.onerror = null;
+            els.imageImg.hidden = true;
+            els.imageImg.removeAttribute('src');
+        }
+
+        if (els.imageMessage) {
+            els.imageMessage.hidden = true;
+            els.imageMessage.textContent = '';
+        }
+    }
+
+    function closeVehicleImage(skipFocusRestore) {
+        state.imageRequestId++;
+        cancelVehicleImageRequest();
+        resetImageContent();
+
+        if (els.imageLoader) {
+            els.imageLoader.hidden = true;
+        }
+
+        if (els.imageModal) {
+            els.imageModal.hidden = true;
+        }
+
+        document.body.classList.remove('image-modal-open');
+
+        const lastFocus = state.imageLastFocus;
+        state.imageLastFocus = null;
+        if (skipFocusRestore !== true && lastFocus && typeof lastFocus.focus === 'function') {
+            try {
+                lastFocus.focus();
+            } catch (ignored) {
+                /* the row may have been re-rendered while the modal was open */
+            }
+        }
+    }
+
+    function cancelVehicleImageRequest() {
+        if (state.imageAbort) {
+            try {
+                state.imageAbort.abort();
+            } catch (ignored) {
+                /* noop */
+            }
+            state.imageAbort = null;
+        }
+    }
+
+    function revokeImageObjectUrl() {
+        if (state.imageObjectUrl) {
+            try {
+                URL.revokeObjectURL(state.imageObjectUrl);
+            } catch (ignored) {
+                /* noop */
+            }
+            state.imageObjectUrl = null;
+        }
+    }
+
     /* -------------------------------------------------------------- helpers */
-
-    const PERSIAN_DIGITS = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
-
-    function normalizePlateCharacters(value) {
-        return String(value == null ? '' : value)
-            // Strip bidi controls, zero-width characters, BOM, tatweel and Arabic diacritics.
-            .replace(/[\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u0640\u064B-\u065F\u0670]/g, '')
-            // English and Arabic-Indic digits -> Persian digits.
-            .replace(/[0-9]/g, function (digit) {
-                return PERSIAN_DIGITS.charAt(digit.charCodeAt(0) - 0x30);
-            })
-            .replace(/[\u0660-\u0669]/g, function (digit) {
-                return PERSIAN_DIGITS.charAt(digit.charCodeAt(0) - 0x0660);
-            })
-            // Arabic letter variants -> Persian forms.
-            .replace(/\u064A/g, '\u06CC') // ي -> ی
-            .replace(/\u0649/g, '\u06CC') // ى -> ی
-            .replace(/\u0643/g, '\u06A9') // ك -> ک
-            .replace(/\u0629/g, '\u0647'); // ة -> ه
-    }
-
-    // Display form: keeps the meaningful plate components separated by single spaces.
-    function normalizePlate(value) {
-        return normalizePlateCharacters(value)
-            .replace(/\s+/g, ' ')
-            .trim();
-    }
-
-    function plateSearchTokens(value) {
-        return normalizePlateCharacters(value)
-            .toLowerCase()
-            .replace(/iran/g, '\u0627\u06CC\u0631\u0627\u0646')
-            .split(/\s+/)
-            .filter(Boolean);
-    }
-
-    // Search form: comparison-friendly key. Spaces are ignored so partial queries
-    // can span adjacent plate components, e.g. "ع ۹۸" matches "۶۸ ایران ۱۱۴ ع ۹۸".
-    function normalizePlateForSearch(value) {
-        return plateSearchTokens(value).join('');
-    }
-
-    // Users may enter plate components in either display order or right-to-left
-    // reading order, so search against both compact component orders.
-    function plateSearchKeys(value) {
-        const tokens = plateSearchTokens(value);
-        return [
-            tokens.join(''),
-            tokens.slice().reverse().join('')
-        ];
-    }
 
     function formatInt(value) {
         if (value === null || value === undefined || Number.isNaN(Number(value))) {

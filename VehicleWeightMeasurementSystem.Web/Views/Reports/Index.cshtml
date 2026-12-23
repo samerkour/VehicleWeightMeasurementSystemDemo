@@ -98,10 +98,18 @@
                 </div>
 
                 <div class="filter-field filter-span-2">
-                    <label for="plate">پلاک خودرو</label>
-                    <input type="text" id="plate" name="plate" maxlength="60"
-                           placeholder="مثال: ۶۸ ایران ۱۱۴ ع ۹۸ یا ۱۱۴ ع ۹۸" />
-                    <span class="field-hint">جستجوی بخشی از پلاک، با ارقام فارسی/عربی/انگلیسی و در هر دو ترتیب اجزا.</span>
+                    <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
+                    {
+                        Id = "plate",
+                        Name = "plate",
+                        Label = "پلاک خودرو",
+                        ShowLabel = true,
+                        Placeholder = "مثال: ۶۸ ایران ۱۱۴ ع ۹۸ یا ۱۱۴ ع ۹۸",
+                        Hint = "جستجوی بخشی از پلاک، با ارقام فارسی/عربی/انگلیسی و در هر دو ترتیب اجزا.",
+                        HintId = "plateHelp",
+                        InputType = "text",
+                        CssClass = "plate-search--filter"
+                    })" />
                 </div>
 
                 <div class="filter-field">

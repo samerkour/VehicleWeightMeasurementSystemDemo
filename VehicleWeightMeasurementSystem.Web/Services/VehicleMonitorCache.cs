@@ -193,6 +193,6 @@ public sealed class VehicleMonitorCache
         _rows.Values
             .OrderByDescending(row => row.Timestamp)
             .ThenByDescending(row => row.Id)
-            .Take(Math.Max(1, snapshotSize))
+            .Take(Math.Clamp(snapshotSize, 1, MonitoringOptions.MaxDashboardRows))
             .ToList();
 }

@@ -1,0 +1,218 @@
+.data-grid thead th.image-header {
+    cursor: default;
+    text-align: center;
+}
+
+.data-grid thead th.image-header::after {
+    content: none;
+}
+
+.data-grid thead th.image-header:hover {
+    color: #c8d6ef;
+    background: #182742;
+}
+
+.data-grid td.image-cell {
+    text-align: center;
+}
+
+.btn-image {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border: 1px solid rgba(96, 165, 250, .42);
+    border-radius: 8px;
+    background: rgba(59, 130, 246, .14);
+    color: #dbeafe;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+.btn-image:hover {
+    background: rgba(59, 130, 246, .26);
+    border-color: rgba(96, 165, 250, .7);
+}
+
+.btn-image:active {
+    transform: translateY(1px);
+}
+
+.btn-image:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+}
+
+body.image-modal-open {
+    overflow: hidden;
+}
+
+.image-modal[hidden] {
+    display: none;
+}
+
+.image-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+.image-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(3, 7, 18, .78);
+    backdrop-filter: blur(4px);
+}
+
+.image-modal-dialog {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: min(960px, 100%);
+    max-height: calc(100vh - 48px);
+    border: 1px solid var(--border-2, #2c4468);
+    border-radius: 16px;
+    background: linear-gradient(180deg, #16243c 0%, #0d1729 100%);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, .55);
+    overflow: hidden;
+}
+
+.image-modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border, #223553);
+    background: rgba(24, 39, 66, .85);
+}
+
+.image-modal-header h2 {
+    margin: 0;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.image-modal-meta {
+    margin: 4px 0 0;
+    color: var(--muted, #93a6c6);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.image-modal-close {
+    flex: 0 0 auto;
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border-2, #2c4468);
+    border-radius: 9px;
+    background: rgba(11, 20, 36, .65);
+    color: #dbe7fb;
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+.image-modal-close:hover {
+    background: rgba(239, 68, 68, .2);
+    border-color: rgba(239, 68, 68, .5);
+    color: #fff;
+}
+
+.image-modal-close:focus-visible {
+    outline: 2px solid var(--accent-2, #60a5fa);
+    outline-offset: 2px;
+}
+
+.image-modal-body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 280px;
+    padding: 18px;
+    overflow: auto;
+    background:
+        radial-gradient(600px 300px at 50% 0%, rgba(59, 130, 246, .12), transparent 70%),
+        #070f1d;
+}
+
+.image-modal-loader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: var(--muted, #93a6c6);
+    font-size: 13px;
+}
+
+.image-modal-loader[hidden],
+.vehicle-image[hidden],
+.image-modal-message[hidden] {
+    display: none;
+}
+
+.image-modal-loader p {
+    margin: 0;
+}
+
+.vehicle-image {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: 100%;
+    max-height: calc(100vh - 190px);
+    border-radius: 8px;
+    object-fit: contain;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, .42);
+}
+
+.image-modal-message {
+    max-width: 520px;
+    padding: 16px 20px;
+    border: 1px dashed rgba(245, 158, 11, .45);
+    border-radius: 12px;
+    background: rgba(245, 158, 11, .08);
+    color: #ffe7bf;
+    font-size: 13.5px;
+    line-height: 1.9;
+    text-align: center;
+}
+
+@media (max-width: 640px) {
+    .image-modal {
+        padding: 12px;
+    }
+
+    .image-modal-dialog {
+        max-height: calc(100vh - 24px);
+        border-radius: 12px;
+    }
+
+    .image-modal-header {
+        padding: 12px 14px;
+    }
+
+    .image-modal-body {
+        min-height: 220px;
+        padding: 12px;
+    }
+
+    .vehicle-image {
+        max-height: calc(100vh - 170px);
+    }
+}

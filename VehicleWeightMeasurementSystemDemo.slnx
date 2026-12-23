@@ -8,4 +8,5 @@
   <Project Path="SetupLauncher/SetupLauncher.csproj" Id="cca4d2d0-d680-4e74-8357-bfc68a78cfed" />
   <Project Path="VehicleWeightMeasurementSystemDemo/VehicleWeightMeasurementSystemDemo.csproj" />
   <Project Path="VehicleWeightMeasurementSystem.Web/VehicleWeightMeasurementSystem.Web.csproj" />
+  <Project Path="VehicleWeightMeasurementSystem.Web.Tests/VehicleWeightMeasurementSystem.Web.Tests.csproj" />
 </Solution>

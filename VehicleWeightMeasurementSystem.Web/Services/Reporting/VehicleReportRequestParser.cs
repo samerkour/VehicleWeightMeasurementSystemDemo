@@ -173,7 +173,7 @@ public sealed class VehicleReportRequestParser
             return false;
         }
 
-        var (plateForward, plateReversed) = PersianPlateHelper.BuildSearchKeys(request.Plate);
+        var plateTokens = PersianPlateHelper.BuildSearchTokens(request.Plate);
 
         var sort = "timestamp";
         if (!string.IsNullOrWhiteSpace(request.Sort) &&
@@ -208,8 +208,7 @@ public sealed class VehicleReportRequestParser
             FromTimeText = fromTimeText,
             ToTimeText = toTimeText,
             PlateRaw = string.IsNullOrWhiteSpace(request.Plate) ? null : request.Plate.Trim(),
-            PlateKeyForward = plateForward,
-            PlateKeyReversed = plateReversed,
+            PlateSearchTokens = plateTokens,
             MinGrossWeight = minGross,
             MaxGrossWeight = maxGross,
             MinAllowedWeight = minAllowed,

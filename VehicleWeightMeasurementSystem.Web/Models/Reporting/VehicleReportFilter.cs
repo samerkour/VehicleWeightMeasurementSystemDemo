@@ -29,9 +29,7 @@ public sealed class VehicleReportFilter
 
     public string? PlateRaw { get; init; }
 
-    public string PlateKeyForward { get; init; } = string.Empty;
-
-    public string PlateKeyReversed { get; init; } = string.Empty;
+    public IReadOnlyList<string> PlateSearchTokens { get; init; } = Array.Empty<string>();
 
     public double? MinGrossWeight { get; init; }
 
@@ -59,7 +57,7 @@ public sealed class VehicleReportFilter
 
     public int? LineId { get; init; }
 
-    public bool HasPlate => PlateKeyForward.Length > 0 || PlateKeyReversed.Length > 0;
+    public bool HasPlate => PlateSearchTokens.Count > 0;
 
     public bool HasAnyFilter =>
         FromInclusive.HasValue ||

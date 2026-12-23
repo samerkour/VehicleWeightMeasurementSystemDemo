@@ -20,6 +20,8 @@ public sealed class MonitoringDbContext : DbContext
 
     public DbSet<LineRecord> Lines => Set<LineRecord>();
 
+    public DbSet<CameraPhotoRecord> CameraPhotos => Set<CameraPhotoRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<VehicleRecord>(entity =>
@@ -53,6 +55,17 @@ public sealed class MonitoringDbContext : DbContext
             entity.Property(l => l.LineCode).HasMaxLength(50).IsRequired();
             entity.Property(l => l.LineName).HasMaxLength(100).IsRequired();
             entity.Property(l => l.IsActive).IsRequired();
+        });
+
+        modelBuilder.Entity<CameraPhotoRecord>(entity =>
+        {
+            entity.ToTable("CameraPhotos", "dbo");
+            entity.HasKey(photo => photo.Id);
+            entity.Property(photo => photo.Id).ValueGeneratedNever();
+            entity.Property(photo => photo.FullPath).HasMaxLength(1000);
+            entity.Property(photo => photo.CapturedAt);
+            entity.Property(photo => photo.ImportedAt);
+            entity.HasIndex(photo => photo.VehicleId);
         });
     }
 }

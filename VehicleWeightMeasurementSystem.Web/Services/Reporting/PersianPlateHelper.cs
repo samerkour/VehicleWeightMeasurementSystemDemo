@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace VehicleWeightMeasurementSystem.Web.Services.Reporting;
@@ -7,10 +8,12 @@ namespace VehicleWeightMeasurementSystem.Web.Services.Reporting;
 /// Iranian plate normalization shared by the reports UI and server. Mirrors
 /// the dashboard JavaScript: bidi/zero-width characters are removed, digits
 /// are unified, Arabic letter variants are mapped to Persian, "iran" is mapped
-/// to "ایران", and searches match both component orders.
+/// to "ایران", and searches match plate sections independently of their order.
 /// </summary>
 public static class PersianPlateHelper
 {
+    public const string IranLabel = "ایران";
+
     private const string PersianDigits = "\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9";
 
     private static readonly Regex InvisiblePattern = new(
@@ -18,6 +21,25 @@ public static class PersianPlateHelper
         RegexOptions.Compiled);
 
     private static readonly Regex WhitespacePattern = new(@"\s+", RegexOptions.Compiled);
+
+    private static readonly (char From, char To)[] LetterNormalizations =
+    {
+        ('\u064A', '\u06CC'), // Arabic yeh -> Persian yeh
+        ('\u0649', '\u06CC'), // Alef maksura -> Persian yeh
+        ('\u0626', '\u06CC'), // Persian/Arabic hamza-on-yeh -> Persian yeh
+        ('\u0643', '\u06A9'), // Arabic kaf -> Persian kaf
+        ('\u0629', '\u0647'), // Teh marbuta -> heh
+        ('\u06C0', '\u0647'), // Heh with yeh above -> heh
+        ('\u06C1', '\u0647'), // Heh goal -> heh
+        ('\u06BE', '\u0647'), // Doachashmee heh -> heh
+        ('\u0623', '\u0627'), // Alef with hamza above -> alef
+        ('\u0625', '\u0627'), // Alef with hamza below -> alef
+        ('\u0622', '\u0627'), // Alef with madda -> alef
+        ('\u0671', '\u0627'), // Alef wasla -> alef
+        ('\u0624', '\u0648')  // Waw with hamza -> waw
+    };
+
+    internal static IReadOnlyList<(char From, char To)> CharacterNormalizations => LetterNormalizations;
 
     /// <summary>Display form: Persian digits, unified letters, single spaces.</summary>
     public static string NormalizeDisplay(string? value)
@@ -34,8 +56,9 @@ public static class PersianPlateHelper
     }
 
     /// <summary>
-    /// Comparison form: ASCII digits, unified letters, lowercase "iran"
-    /// converted to "ایران" and all whitespace removed.
+    /// Search form: ASCII digits, unified letters, lowercase and Latin "iran"
+    /// mapped to "ایران". Whitespace and separators are left intact so callers
+    /// can tokenize queries or strip everything for comparison.
     /// </summary>
     public static string NormalizeSearchCharacters(string? value)
     {
@@ -51,24 +74,130 @@ public static class PersianPlateHelper
     }
 
     /// <summary>
-    /// Returns compact keys in the entered component order and in reversed
-    /// component order, matching the dashboard's bidirectional plate search.
+    /// Splits a plate query into normalized meaningful tokens (digits, letters
+    /// and the "ایران" label). Whitespace/separator characters are ignored and
+    /// compact input is also split at digit/letter boundaries, so full,
+    /// partial and section-order-independent searches all share one strategy.
     /// </summary>
-    public static (string Forward, string Reversed) BuildSearchKeys(string? value)
+    public static IReadOnlyList<string> BuildSearchTokens(string? value)
     {
         var normalized = NormalizeSearchCharacters(value);
         if (normalized.Length == 0)
         {
-            return (string.Empty, string.Empty);
+            return Array.Empty<string>();
         }
 
-        var tokens = WhitespacePattern.Split(normalized)
-            .Where(token => token.Length > 0)
-            .ToArray();
+        var tokens = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var current = new StringBuilder();
+        bool? currentIsDigit = null;
 
-        var forward = string.Concat(tokens);
-        var reversed = string.Concat(tokens.Reverse());
-        return (forward, reversed);
+        void AddToken(string token)
+        {
+            if (token.Length > 0 && seen.Add(token))
+            {
+                tokens.Add(token);
+            }
+        }
+
+        void FlushCurrent()
+        {
+            if (current.Length == 0)
+            {
+                return;
+            }
+
+            var token = current.ToString();
+            var wasDigit = currentIsDigit == true;
+            if (wasDigit && token.Length == 4)
+            {
+                // Adjacent two-digit end sections can touch when a compact
+                // reordered query has no delimiter between them; no Iranian
+                // plate section contains four digits.
+                AddToken(token[..2]);
+                AddToken(token[2..]);
+            }
+            else
+            {
+                AddToken(token);
+            }
+
+            current.Clear();
+            currentIsDigit = null;
+        }
+
+        for (var i = 0; i < normalized.Length;)
+        {
+            if (string.CompareOrdinal(normalized, i, IranLabel, 0, IranLabel.Length) == 0)
+            {
+                FlushCurrent();
+                AddToken(IranLabel);
+                i += IranLabel.Length;
+                continue;
+            }
+
+            var character = normalized[i];
+            var isDigit = character is >= '0' and <= '9';
+            if (!char.IsLetterOrDigit(character))
+            {
+                FlushCurrent();
+                i++;
+                continue;
+            }
+
+            if (current.Length > 0 && currentIsDigit != isDigit)
+            {
+                FlushCurrent();
+            }
+
+            current.Append(character);
+            currentIsDigit = isDigit;
+            i++;
+        }
+
+        FlushCurrent();
+        return tokens;
+    }
+
+    /// <summary>
+    /// Comparison form used for stored plates: search characters with all
+    /// whitespace, separators and invisible formatting removed.
+    /// </summary>
+    public static string NormalizeSearchComparison(string? value)
+    {
+        var normalized = NormalizeSearchCharacters(value);
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Matches independently of component order: every requested plate token
+    /// must appear in the normalized stored plate. An empty query matches all.
+    /// </summary>
+    public static bool MatchesStoredPlate(string? storedPlate, string? searchInput)
+    {
+        var tokens = BuildSearchTokens(searchInput);
+        if (tokens.Count == 0)
+        {
+            return true;
+        }
+
+        var normalizedPlate = NormalizeSearchComparison(storedPlate);
+        return normalizedPlate.Length > 0 &&
+               tokens.All(token => normalizedPlate.Contains(token, StringComparison.Ordinal));
     }
 
     public static bool TryParseCrimeCodeTokens(string? value, out IReadOnlyList<string> tokens)
@@ -149,12 +278,15 @@ public static class PersianPlateHelper
         return new string(chars);
     }
 
-    private static string UnifyLetters(string value) =>
-        value
-            .Replace('\u064A', '\u06CC')
-            .Replace('\u0649', '\u06CC')
-            .Replace('\u0643', '\u06A9')
-            .Replace('\u0629', '\u0647');
+    private static string UnifyLetters(string value)
+    {
+        foreach (var (from, to) in LetterNormalizations)
+        {
+            value = value.Replace(from, to);
+        }
+
+        return value;
+    }
 
     public static bool IsAsciiDigits(string value) =>
         value.Length > 0 && value.All(c => c is >= '0' and <= '9');

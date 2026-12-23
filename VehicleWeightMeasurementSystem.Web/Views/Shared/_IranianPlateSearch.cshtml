@@ -1,0 +1,97 @@
+@model IranianPlateSearchModel
+@{
+    var hintId = string.IsNullOrWhiteSpace(Model.Hint)
+        ? null
+        : string.IsNullOrWhiteSpace(Model.HintId)
+            ? Model.Id + "Hint"
+            : Model.HintId;
+
+    var describedByParts = new List<string>();
+    if (!string.IsNullOrWhiteSpace(Model.AriaDescribedBy))
+    {
+        describedByParts.Add(Model.AriaDescribedBy);
+    }
+    if (!string.IsNullOrWhiteSpace(hintId))
+    {
+        describedByParts.Add(hintId);
+    }
+
+    var describedBy = describedByParts.Count == 0 ? null : string.Join(" ", describedByParts);
+    var inputName = string.IsNullOrWhiteSpace(Model.Name) ? null : Model.Name;
+    var wrapperClass = string.IsNullOrWhiteSpace(Model.CssClass)
+        ? "plate-search"
+        : "plate-search " + Model.CssClass;
+    if (Model.UseRealisticPlate)
+    {
+        wrapperClass += " plate-search--realistic";
+    }
+
+    var bodyClass = Model.UseRealisticPlate
+        ? "plate-search-body plate-search-body--realistic"
+        : "plate-search-body";
+}
+
+<div class="@wrapperClass" data-plate-search>
+    <label class="@(Model.ShowLabel ? "plate-search-label" : "plate-search-sr-only")" for="@Model.Id">@Model.Label</label>
+
+    <div class="plate-search-control">
+        @if (Model.ShowIcon)
+        {
+            <span class="search-icon plate-search-icon" aria-hidden="true">⌕</span>
+        }
+
+        <div class="@bodyClass">
+            @if (Model.UseRealisticPlate)
+            {
+                <div class="plate-realistic-country" aria-hidden="true">
+                    <span class="plate-realistic-flag">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </span>
+                    <span class="plate-realistic-country-text">
+                        <span>I.R.</span>
+                        <span>IRAN</span>
+                    </span>
+                </div>
+
+                <div class="plate-search-sections plate-search-sections--realistic" aria-hidden="true">
+                    <span class="plate-section plate-section--digits">۶۸</span>
+                    <span class="plate-section plate-section--letter">ع</span>
+                    <span class="plate-section plate-section--digits">۱۱۴</span>
+                    <span class="plate-section plate-section--region">
+                        <span class="plate-region-label">ایــران</span>
+                        <span class="plate-region-code">۹۸</span>
+                    </span>
+                </div>
+            }
+            else
+            {
+                <div class="plate-search-sections" aria-hidden="true">
+                    <span class="plate-section plate-section--outer">۶۸</span>
+                    <span class="plate-section plate-section--iran">ایران</span>
+                    <span class="plate-section plate-section--middle">۱۱۴</span>
+                    <span class="plate-section plate-section--letter">ع</span>
+                    <span class="plate-section plate-section--outer">۹۸</span>
+                </div>
+            }
+
+            <input id="@Model.Id"
+                   name="@inputName"
+                   type="@Model.InputType"
+                   class="plate-search-input"
+                   placeholder="@Model.Placeholder"
+                   maxlength="@Model.MaxLength"
+                   dir="rtl"
+                   autocomplete="off"
+                   autocapitalize="off"
+                   spellcheck="false"
+                   aria-describedby="@describedBy" />
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.Hint))
+    {
+        <span id="@hintId" class="plate-search-hint">@Model.Hint</span>
+    }
+</div>

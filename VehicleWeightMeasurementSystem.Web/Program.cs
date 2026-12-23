@@ -240,6 +240,7 @@ builder.Services.AddDbContextFactory<MonitoringDbContext>(options =>
 });
 
 builder.Services.Configure<MonitoringOptions>(builder.Configuration.GetSection("Monitoring"));
+builder.Services.Configure<VehicleImageOptions>(builder.Configuration.GetSection("VehicleImages"));
 builder.Services.Configure<ViolationCodeOptions>(builder.Configuration.GetSection("VehicleClassification"));
 builder.Services.Configure<ReportingOptions>(builder.Configuration.GetSection("Reporting"));
 builder.Services.Configure<CameraOptions>(builder.Configuration.GetSection("Camera"));
@@ -254,6 +255,7 @@ builder.Services.AddSingleton<IVehicleReportExcelExporter, VehicleReportExcelExp
 // diagnostics controller, and the hosted-service registration reuses it.
 builder.Services.AddSingleton<VehicleMonitorCache>();
 builder.Services.AddSingleton<IVehicleMonitorQuery, VehicleMonitorQuery>();
+builder.Services.AddSingleton<IVehicleImageService, VehicleImageService>();
 builder.Services.AddSingleton<VehiclePollingService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<VehiclePollingService>());
 

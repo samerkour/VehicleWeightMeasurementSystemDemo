@@ -115,7 +115,7 @@ public sealed class VehiclePollingService : BackgroundService
     {
         var maxId = await _query.GetMaxIdAsync(cancellationToken);
         var snapshot = await _query.GetSnapshotAsync(
-            Math.Max(1, _options.SnapshotSize),
+            Math.Min(Math.Max(1, _options.SnapshotSize), MonitoringOptions.MaxDashboardRows),
             cancellationToken);
 
         _cache.ReplaceSnapshot(

@@ -6,6 +6,9 @@ namespace VehicleWeightMeasurementSystem.Web.Services;
 /// </summary>
 public sealed class MonitoringOptions
 {
+    /// <summary>Hard upper bound for rows rendered on the Home dashboard.</summary>
+    public const int MaxDashboardRows = 200;
+
     public int PollIntervalMs { get; set; } = 5000;
 
     /// <summary>How many of the newest rows are kept/rendered on the dashboard.</summary>

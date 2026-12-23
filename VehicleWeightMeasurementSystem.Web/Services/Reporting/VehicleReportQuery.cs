@@ -61,7 +61,9 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
 
     private static readonly string[] WhitespaceStrings =
     {
-        " ", "\t", "\r", "\n", "\u00A0", "\f", "\v"
+        " ", "\t", "\r", "\n", "\u00A0", "\f", "\v",
+        "-", "/", "\\", "|", "_", ".", ",", "\u060C", ";", "\u061B", ":", "\u066C",
+        "\u00AD", "\u00B7", "\u2022", "\u2013", "\u2014"
     };
 
     private readonly IDbContextFactory<MonitoringDbContext> _contextFactory;
@@ -517,21 +519,25 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
         var parameter = Expression.Parameter(typeof(VehicleRecord), "vehicle");
         var normalizedPlate = BuildNormalizedPlateBody(parameter);
 
-        Expression body = Expression.Call(
-            normalizedPlate,
-            StringContainsMethod,
-            Expression.Constant(filter.PlateKeyForward));
-
-        if (!string.Equals(filter.PlateKeyForward, filter.PlateKeyReversed, StringComparison.Ordinal))
+        // Each query token must appear in the normalized stored plate. Tokens
+        // come from whitespace/separator boundaries and digit/letter
+        // transitions, so sections can be entered in any order.
+        Expression? body = null;
+        foreach (var token in filter.PlateSearchTokens)
         {
-            body = Expression.OrElse(
-                body,
-                Expression.Call(
-                    normalizedPlate,
-                    StringContainsMethod,
-                    Expression.Constant(filter.PlateKeyReversed)));
+            if (string.IsNullOrEmpty(token))
+            {
+                continue;
+            }
+
+            var condition = Expression.Call(
+                normalizedPlate,
+                StringContainsMethod,
+                Expression.Constant(token));
+            body = body is null ? condition : Expression.AndAlso(body, condition);
         }
 
+        body ??= Expression.Constant(true);
         return Expression.Lambda<Func<VehicleRecord, bool>>(body, parameter);
     }
 
@@ -622,10 +628,10 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
                 digit.ToString(CultureInfo.InvariantCulture));
         }
 
-        body = ReplaceConstant(body, "\u064A", "\u06CC");
-        body = ReplaceConstant(body, "\u0649", "\u06CC");
-        body = ReplaceConstant(body, "\u0643", "\u06A9");
-        body = ReplaceConstant(body, "\u0629", "\u0647");
+        foreach (var (from, to) in PersianPlateHelper.CharacterNormalizations)
+        {
+            body = ReplaceConstant(body, from.ToString(), to.ToString());
+        }
 
         body = Expression.Call(body, StringToLowerMethod);
         body = ReplaceConstant(body, "iran", "ایران");

@@ -13,6 +13,7 @@
     <meta name="color-scheme" content="dark" />
     <title>@ViewData["Title"] - سامانه توزین خودرو</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/iranian-plate-search.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
@@ -48,6 +49,7 @@
 
     @RenderBody()
 
+    <script src="~/js/iranian-plate-search.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

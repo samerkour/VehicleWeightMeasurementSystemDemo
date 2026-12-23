@@ -72,7 +72,7 @@
     <section class="stats-row" aria-label="آمار تخلفات">
         <div class="stat">
             <span id="statTotal">@Model.Rows.Count</span>
-            <label>کل رکوردها</label>
+            <label>رکوردهای اخیر</label>
         </div>
         <div class="stat stat-speed">
             <span id="statSpeed">۰</span>
@@ -92,10 +92,16 @@
                     <p class="panel-subtitle">جدیدترین رکوردها ابتدا نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
                 </div>
                 <div class="toolbar">
-                    <label class="search-box">
-                        <span class="search-icon" aria-hidden="true">⌕</span>
-                        <input id="searchInput" type="search" placeholder="جستجو بر اساس پلاک..." autocomplete="off" />
-                    </label>
+                    <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
+                    {
+                        Id = "searchInput",
+                        Label = "جستجو بر اساس پلاک",
+                        ShowLabel = false,
+                        Placeholder = "۶۸ ایران ۱۱۴ ع ۹۸",
+                        InputType = "search",
+                        UseRealisticPlate = true,
+                        CssClass = "plate-search--toolbar"
+                    })" />
                     <select id="violationFilter" aria-label="فیلتر نوع تخلف">
                         <option value="all">همه رکوردها</option>
                         <option value="speed">تخلف سرعت</option>
@@ -118,13 +124,14 @@
                             <th data-sort="axleCount" scope="col">تعداد محور</th>
                             <th data-sort="crimeCodes" scope="col">کدهای تخلف</th>
                             <th data-sort="violation" scope="col">وضعیت تخلف</th>
+                            <th scope="col" class="image-header">تصویر خودرو</th>
                         </tr>
                     </thead>
                     <tbody id="vehicleRows">
                         @if (Model.Rows.Count == 0)
                         {
                             <tr class="empty-row">
-                                <td colspan="9">در انتظار دریافت داده از پایگاه داده...</td>
+                                <td colspan="10">در انتظار دریافت داده از پایگاه داده...</td>
                             </tr>
                         }
                         else
@@ -176,6 +183,27 @@
         </aside>
     </div>
 
+    <div id="vehicleImageModal" class="image-modal" hidden>
+        <div class="image-modal-backdrop" data-image-close></div>
+        <div class="image-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="vehicleImageTitle" tabindex="-1">
+            <div class="image-modal-header">
+                <div>
+                    <h2 id="vehicleImageTitle">تصویر خودرو</h2>
+                    <p id="vehicleImageMeta" class="image-modal-meta"></p>
+                </div>
+                <button type="button" id="vehicleImageClose" class="image-modal-close" aria-label="بستن تصویر">×</button>
+            </div>
+            <div class="image-modal-body">
+                <div id="vehicleImageLoader" class="image-modal-loader" role="status" aria-live="polite">
+                    <div class="spinner" aria-hidden="true"></div>
+                    <p>در حال دریافت تصویر...</p>
+                </div>
+                <img id="vehicleImage" class="vehicle-image" alt="تصویر خودرو" hidden />
+                <div id="vehicleImageMessage" class="image-modal-message" role="alert" hidden></div>
+            </div>
+        </div>
+    </div>
+
     <footer class="footer">
         <span>Vehicle Weight Measurement System — Monitoring</span>
         <span>© 2026 Farasoo Towzin. All Rights Reserved.</span>
@@ -184,6 +212,10 @@
 </main>
 
 @Html.AntiForgeryToken()
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/vehicle-image-viewer.css" asp-append-version="true" />
+}
 
 @section Scripts {
     <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
