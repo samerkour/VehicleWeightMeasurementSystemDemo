@@ -110,8 +110,9 @@ namespace VehicleWeightMeasurementSystemDemo
                 Name = "PlateNumber",
                 HeaderText = "شماره پلاک",
                 DataPropertyName = nameof(VehicleReportDto.PlateNumberDisplay),
-                CellTemplate = new LeftToRightPlateCell(),
-                FillWeight = 20
+                //CellTemplate = new LeftToRightPlateCell(),
+                FillWeight = 20,
+                
             });
 
             dgvVehicles.Columns.Add(new DataGridViewTextBoxColumn
