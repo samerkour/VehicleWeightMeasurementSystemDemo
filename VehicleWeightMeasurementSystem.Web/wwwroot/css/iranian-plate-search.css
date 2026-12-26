@@ -1,4 +1,9 @@
-/* Shared Iranian plate-inspired search component (Home/Index + Reports/Index). */
+/* Shared Iranian plate search component (Home/Index + Reports/Index). */
+
+.plate-search,
+.plate-search * {
+    box-sizing: border-box;
+}
 
 .plate-search {
     display: flex;
@@ -6,13 +11,13 @@
     gap: 6px;
     width: 100%;
     min-width: 0;
-    max-width: 380px;
+    max-width: 420px;
 }
 
 .plate-search--toolbar {
-    flex: 0 1 350px;
-    min-width: 250px;
-    max-width: 350px;
+    flex: 0 1 380px;
+    min-width: 280px;
+    max-width: 380px;
 }
 
 .plate-search--filter {
@@ -77,10 +82,9 @@
 }
 
 .plate-search-body {
-    position: relative;
     flex: 1 1 auto;
     min-width: 0;
-    height: 38px;
+    height: 42px;
     overflow: hidden;
     border: 1px solid rgba(15, 23, 42, .36);
     border-radius: 8px;
@@ -88,93 +92,144 @@
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, .92),
         0 2px 6px rgba(2, 8, 20, .28);
-    direction: rtl;
+    direction: ltr;
 }
 
 .plate-search-sections {
-    position: absolute;
-    inset: 0;
     display: grid;
     grid-template-columns:
-        minmax(0, 1.05fr)
-        minmax(0, 1.35fr)
-        minmax(0, 1.35fr)
-        minmax(0, .72fr)
-        minmax(0, 1.05fr);
+        minmax(0, .9fr)
+        minmax(0, .75fr)
+        minmax(0, 1.4fr)
+        minmax(0, 1.35fr);
     align-items: stretch;
-    pointer-events: none;
-    user-select: none;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    direction: ltr;
 }
 
 .plate-section {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     justify-content: center;
     min-width: 0;
+    height: 100%;
     color: #0f172a;
-    font-size: 14px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: .02em;
-    white-space: nowrap;
-    transition: color .12s ease;
 }
 
 .plate-section + .plate-section {
-    border-inline-start: 1px solid rgba(15, 23, 42, .18);
+    border-left: 1px solid rgba(15, 23, 42, .18);
 }
 
-.plate-section--iran {
-    color: #1e3a8a;
-    font-size: 12.5px;
-    font-weight: 900;
-    letter-spacing: .01em;
+.plate-section--letter {
+    background: rgba(30, 58, 138, .045);
 }
 
-.plate-search.has-value .plate-section {
-    color: transparent;
+.plate-section--region {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 2px 0 1px;
+    background: #f1f1f1;
+    direction: rtl;
 }
 
-.plate-search .plate-search-body .plate-search-input {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
+.plate-region-label {
+    color: #0f172a;
+    font-family: 'Markazi Text', 'Times New Roman', serif;
+    font-size: 11.5px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.plate-search .plate-input {
+    display: block;
     width: 100%;
-    height: 100%;
     min-width: 0;
+    height: 100%;
     margin: 0;
-    padding: 0 10px;
+    padding: 0 2px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 4px;
     outline: 0;
     background: transparent;
     box-shadow: none;
     color: #0f172a;
     font-family: inherit;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
-    line-height: 1.2;
-    letter-spacing: .02em;
+    line-height: 1;
+    letter-spacing: .01em;
     text-align: center;
     caret-color: #1d4ed8;
     appearance: none;
     -webkit-appearance: none;
 }
 
-.plate-search .plate-search-body .plate-search-input:focus {
-    border: 0;
-    outline: 0;
-    box-shadow: none;
+.plate-search .plate-input[data-plate-section="letter"] {
+    font-family: 'Markazi Text', 'Times New Roman', serif;
+    font-size: 22px;
+    font-weight: 800;
 }
 
-.plate-search .plate-search-body .plate-search-input::placeholder {
-    color: transparent;
-    opacity: 0;
+.plate-search .plate-input::placeholder {
+    color: rgba(15, 23, 42, .32);
+    opacity: 1;
 }
 
-.plate-search .plate-search-body .plate-search-input::-webkit-search-cancel-button {
+.plate-search .plate-input:focus,
+.plate-search .plate-input:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: -2px;
+    background: rgba(59, 130, 246, .10);
+    box-shadow: inset 0 0 0 1px rgba(37, 99, 235, .35);
+}
+
+.plate-section--region .plate-input {
+    flex: 0 0 auto;
+    height: auto;
+    padding: 0 2px;
+    font-size: 15px;
+}
+
+.plate-search-clear {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    width: 34px;
+    min-height: 38px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(148, 163, 184, .22);
+    border-radius: 8px;
+    background: rgba(15, 23, 42, .35);
+    color: #c8d6ef;
+    font-family: inherit;
+    font-size: 20px;
+    line-height: 1;
     cursor: pointer;
-    opacity: .65;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+}
+
+.plate-search-clear:hover:not(:disabled) {
+    background: rgba(239, 68, 68, .20);
+    border-color: rgba(248, 113, 113, .55);
+    color: #fecaca;
+}
+
+.plate-search-clear:focus-visible {
+    outline: 2px solid var(--accent, #3b82f6);
+    outline-offset: 2px;
+}
+
+.plate-search-clear:disabled {
+    opacity: .35;
+    cursor: default;
 }
 
 .plate-search-hint {
@@ -184,9 +239,7 @@
 }
 
 /* Realistic Iranian plate skin used on Home/Index: blue country column with
-   flag, then part1 / letter / part2 / region columns. The single real search
-   input still overlays the white plate area so all existing search behavior
-   is preserved. */
+   flag followed by part1 / letter / part2 / region (Iran label + part3). */
 .plate-search--realistic .plate-search-control {
     gap: 6px;
     padding: 4px;
@@ -198,7 +251,9 @@
 }
 
 .plate-search-body--realistic {
-    --plate-blue-width: 52px;
+    --plate-blue-width: 50px;
+    display: flex;
+    align-items: stretch;
     height: 54px;
     border: 3px solid #1f2937;
     border-radius: 8px;
@@ -206,13 +261,11 @@
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, .95),
         0 2px 7px rgba(2, 8, 20, .32);
-    direction: ltr;
 }
 
 .plate-realistic-country {
-    position: relative;
-    z-index: 2;
     display: flex;
+    flex: 0 0 var(--plate-blue-width);
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -263,68 +316,24 @@
 }
 
 .plate-search-sections--realistic {
-    left: var(--plate-blue-width);
-    right: 0;
-    grid-template-columns:
-        minmax(0, .95fr)
-        minmax(0, .78fr)
-        minmax(0, 1.45fr)
-        minmax(0, 1.4fr);
-    direction: ltr;
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
-.plate-search-sections--realistic .plate-section {
+.plate-search-sections--realistic .plate-input {
     font-size: 18px;
-    color: #0f172a;
 }
 
-.plate-search-sections--realistic .plate-section + .plate-section {
-    border-inline-start: 0;
-}
-
-.plate-search-sections--realistic .plate-section--letter {
-    font-family: 'Markazi Text', 'Times New Roman', serif;
+.plate-search-sections--realistic .plate-input[data-plate-section="letter"] {
     font-size: 23px;
-    font-weight: 800;
 }
 
-.plate-search-sections--realistic .plate-section--region {
-    flex-direction: column;
-    gap: 1px;
-    background: #f1f1f1;
-    border-left: 1px solid rgba(15, 23, 42, .14);
-}
-
-.plate-region-label {
-    color: #0f172a;
-    font-family: 'Markazi Text', 'Times New Roman', serif;
-    font-size: 12px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: 0;
-    white-space: nowrap;
-}
-
-.plate-region-code {
+.plate-search-sections--realistic .plate-section--region .plate-input {
     font-size: 16px;
-    font-weight: 800;
-    line-height: 1;
 }
 
-.plate-search.has-value .plate-search-body--realistic .plate-section,
-.plate-search.has-value .plate-search-body--realistic .plate-region-label {
-    color: transparent;
-}
-
-.plate-search .plate-search-body--realistic .plate-search-input {
-    left: var(--plate-blue-width);
-    right: 0;
-    width: auto;
-    padding: 0 8px;
-    border-radius: 0 5px 5px 0;
-    font-size: 18px;
-    text-align: center;
-    direction: rtl;
+.plate-search-sections--realistic .plate-region-label {
+    font-size: 12px;
 }
 
 @media (max-width: 640px) {
@@ -334,37 +343,37 @@
         max-width: none;
     }
 
-    .plate-section {
-        font-size: 13px;
-    }
-
-    .plate-section--iran {
-        font-size: 11.5px;
-    }
-
-    .plate-search .plate-search-body .plate-search-input {
-        font-size: 14px;
+    .plate-search-body {
+        height: 40px;
     }
 
     .plate-search-body--realistic {
-        --plate-blue-width: 46px;
+        --plate-blue-width: 44px;
         height: 50px;
     }
 
-    .plate-search-sections--realistic .plate-section {
+    .plate-search .plate-input {
+        font-size: 15px;
+    }
+
+    .plate-search .plate-input[data-plate-section="letter"] {
+        font-size: 20px;
+    }
+
+    .plate-search-sections--realistic .plate-input {
         font-size: 16px;
     }
 
-    .plate-search-sections--realistic .plate-section--letter {
+    .plate-search-sections--realistic .plate-input[data-plate-section="letter"] {
         font-size: 21px;
     }
 
-    .plate-region-label {
-        font-size: 11px;
+    .plate-search-sections--realistic .plate-section--region .plate-input {
+        font-size: 14.5px;
     }
 
-    .plate-region-code {
-        font-size: 14px;
+    .plate-region-label {
+        font-size: 10.5px;
     }
 
     .plate-realistic-flag {
@@ -372,14 +381,54 @@
         height: 10px;
     }
 
-    .plate-search .plate-search-body--realistic .plate-search-input {
-        font-size: 16px;
+    .plate-search-clear {
+        flex: 0 0 32px;
+        width: 32px;
+    }
+}
+
+@media (max-width: 420px) {
+    .plate-search--toolbar .plate-search-icon {
+        display: none;
+    }
+
+    .plate-search--realistic .plate-search-control {
+        gap: 4px;
+        padding: 3px;
+    }
+
+    .plate-search-body--realistic {
+        --plate-blue-width: 38px;
+    }
+
+    .plate-realistic-country-text {
+        font-size: 5.5px;
+    }
+
+    .plate-realistic-flag {
+        width: 14px;
+        height: 9px;
+    }
+
+    .plate-search .plate-input {
+        font-size: 14px;
+        padding: 0 1px;
+    }
+
+    .plate-search .plate-input[data-plate-section="letter"] {
+        font-size: 18px;
+    }
+
+    .plate-search-clear {
+        flex: 0 0 28px;
+        width: 28px;
+        font-size: 17px;
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .plate-search-control,
-    .plate-section {
+    .plate-search-clear {
         transition: none;
     }
 }

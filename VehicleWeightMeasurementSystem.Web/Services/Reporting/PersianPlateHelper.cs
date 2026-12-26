@@ -255,6 +255,101 @@ public static class PersianPlateHelper
         return new string(chars);
     }
 
+    /// <summary>
+    /// Normalizes one user-entered plate section: invisible marks removed,
+    /// Persian/Arabic/English digits converted to ASCII, Arabic/Persian letter
+    /// variants unified, "iran" mapped to "ایران", and optional whitespace or
+    /// separator characters ignored. Input fields themselves are never edited.
+    /// </summary>
+    public static string NormalizeSectionQuery(string? value)
+    {
+        var normalized = NormalizeSearchCharacters(value);
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(normalized.Length);
+        foreach (var character in normalized)
+        {
+            if (char.IsWhiteSpace(character) || IsOptionalSeparator(character))
+            {
+                continue;
+            }
+
+            builder.Append(character);
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// Extracts the four logical sections from the standard stored plate
+    /// compact form part1(2) + ایران(5) + part2(3) + letter(1) + part3(2).
+    /// For example "۶۸ ایران ۱۱۴ ع ۹۸" becomes part1=68, letter=ع,
+    /// part2=114, part3=98. Malformed/blank values yield empty sections.
+    /// </summary>
+    public static PlateSections ExtractPlateSections(string? storedPlate)
+    {
+        var compact = NormalizeSearchComparison(storedPlate);
+        if (compact.Length < 13)
+        {
+            return PlateSections.Empty;
+        }
+
+        return new PlateSections(
+            Part1: compact[..2],
+            Letter: compact.Substring(10, 1),
+            Part2: compact.Substring(7, 3),
+            Part3: compact.Substring(11, 2));
+    }
+
+    /// <summary>
+    /// Matches independently entered plate sections against the corresponding
+    /// sections of a stored plate. Empty/whitespace fields are ignored and
+    /// populated fields are combined with AND. Numeric sections support
+    /// partial matching within their own section only.
+    /// </summary>
+    public static bool MatchesPlateSections(
+        string? storedPlate,
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        var queryPart1 = NormalizeSectionQuery(part1);
+        var queryLetter = NormalizeSectionQuery(letter);
+        var queryPart2 = NormalizeSectionQuery(part2);
+        var queryPart3 = NormalizeSectionQuery(part3);
+
+        if (queryPart1.Length == 0 &&
+            queryLetter.Length == 0 &&
+            queryPart2.Length == 0 &&
+            queryPart3.Length == 0)
+        {
+            return true;
+        }
+
+        var sections = ExtractPlateSections(storedPlate);
+        if (sections.IsEmpty)
+        {
+            return false;
+        }
+
+        return (queryPart1.Length == 0 || sections.Part1.Contains(queryPart1, StringComparison.Ordinal)) &&
+               (queryLetter.Length == 0 || sections.Letter.Contains(queryLetter, StringComparison.Ordinal)) &&
+               (queryPart2.Length == 0 || sections.Part2.Contains(queryPart2, StringComparison.Ordinal)) &&
+               (queryPart3.Length == 0 || sections.Part3.Contains(queryPart3, StringComparison.Ordinal));
+    }
+
+    private static bool IsOptionalSeparator(char character) => character switch
+    {
+        '-' or '/' or '\\' or '|' or '_' or '.' or ',' or
+            '\u060C' or ';' or '\u061B' or ':' or '\u066C' or '\u066B' or
+            '\u00AD' or '\u00B7' or '\u2022' or '\u2013' or '\u2014' => true,
+        _ => false
+    };
+
     private static string ConvertDigitsToPersian(string value)
     {
         var chars = value.ToCharArray();
@@ -292,4 +387,16 @@ public static class PersianPlateHelper
         value.Length > 0 && value.All(c => c is >= '0' and <= '9');
 
     public static string ToInvariantString(int value) => value.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>Logical sections of a normalized stored Iranian plate.</summary>
+public sealed record PlateSections(string Part1, string Letter, string Part2, string Part3)
+{
+    public static PlateSections Empty { get; } = new(string.Empty, string.Empty, string.Empty, string.Empty);
+
+    public bool IsEmpty =>
+        Part1.Length == 0 &&
+        Letter.Length == 0 &&
+        Part2.Length == 0 &&
+        Part3.Length == 0;
 }

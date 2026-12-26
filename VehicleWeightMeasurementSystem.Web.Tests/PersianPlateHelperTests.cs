@@ -74,4 +74,91 @@ public sealed class PersianPlateHelperTests
     {
         Assert.False(PersianPlateHelper.MatchesStoredPlate(StoredPlate, query));
     }
+
+    [Fact]
+    public void ExtractPlateSections_UsesCorrectStoredPositions()
+    {
+        var sections = PersianPlateHelper.ExtractPlateSections(StoredPlate);
+        Assert.Equal("68", sections.Part1);
+        Assert.Equal("ع", sections.Letter);
+        Assert.Equal("114", sections.Part2);
+        Assert.Equal("98", sections.Part3);
+
+        var arabic = PersianPlateHelper.ExtractPlateSections("\u200F۶۸/ایران/١١٤/ي/٩٨");
+        Assert.Equal("68", arabic.Part1);
+        Assert.Equal("ی", arabic.Letter);
+        Assert.Equal("114", arabic.Part2);
+        Assert.Equal("98", arabic.Part3);
+
+        Assert.True(PersianPlateHelper.ExtractPlateSections("").IsEmpty);
+        Assert.True(PersianPlateHelper.ExtractPlateSections("123").IsEmpty);
+    }
+
+    [Fact]
+    public void NormalizeSectionQuery_NormalizesDigitsLettersAndSeparators()
+    {
+        Assert.Equal("68", PersianPlateHelper.NormalizeSectionQuery(" ۶۸ "));
+        Assert.Equal("68", PersianPlateHelper.NormalizeSectionQuery("٦٨"));
+        Assert.Equal("114", PersianPlateHelper.NormalizeSectionQuery("١-١٤"));
+        Assert.Equal("98", PersianPlateHelper.NormalizeSectionQuery("۹/۸"));
+        Assert.Equal("ی", PersianPlateHelper.NormalizeSectionQuery(" ي "));
+        Assert.Equal("ک", PersianPlateHelper.NormalizeSectionQuery("ك"));
+        Assert.Equal(string.Empty, PersianPlateHelper.NormalizeSectionQuery(" | / - _ "));
+        Assert.Equal(string.Empty, PersianPlateHelper.NormalizeSectionQuery(null));
+    }
+
+    [Theory]
+    [InlineData("۶۸", null, null, null)]
+    [InlineData("6", null, null, null)]
+    [InlineData("8", null, null, null)]
+    [InlineData("٦٨", null, null, null)]
+    [InlineData(null, "ع", null, null)]
+    [InlineData(null, null, "۱۱۴", null)]
+    [InlineData(null, null, "11", null)]
+    [InlineData(null, null, "4", null)]
+    [InlineData(null, null, "١-١٤", null)]
+    [InlineData(null, null, null, "۹۸")]
+    [InlineData(null, null, null, "9")]
+    [InlineData(null, null, null, "٩/٨")]
+    [InlineData("۶۸", "ع", "۱۱۴", "۹۸")]
+    [InlineData("۶۸", null, "۱۱۴", null)]
+    [InlineData(null, "ع", null, "۹۸")]
+    [InlineData("  ", "   ", "\t", "\n")]
+    public void MatchesPlateSections_MatchesPopulatedSectionsIndependently(
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        Assert.True(PersianPlateHelper.MatchesPlateSections(StoredPlate, part1, letter, part2, part3));
+    }
+
+    [Theory]
+    [InlineData("۱۱۴", null, null, null)]
+    [InlineData("۱۹۸", null, null, null)]
+    [InlineData(null, null, "۶۸", null)]
+    [InlineData(null, null, null, "۱۱۴")]
+    [InlineData("۶۸", null, "۳۴۵", null)]
+    [InlineData("۱۲", null, "۱۱۴", null)]
+    [InlineData("۶۸", "ب", null, null)]
+    [InlineData("۶۸", "ع", "۱۱۴", "۶۷")]
+    [InlineData("۶۸", null, null, "۹۹")]
+    public void MatchesPlateSections_RejectsValuesFromOtherSectionsOrMismatches(
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        Assert.False(PersianPlateHelper.MatchesPlateSections(StoredPlate, part1, letter, part2, part3));
+    }
+
+    [Fact]
+    public void MatchesPlateSections_NormalizesArabicLetterVariantsAndHandlesBlankStoredPlate()
+    {
+        Assert.True(PersianPlateHelper.MatchesPlateSections("۶۸ ایران ۱۱۴ ي ۹۸", null, "ی", null, null));
+        Assert.True(PersianPlateHelper.MatchesPlateSections("۶۸ ایران ۱۱۴ ي ۹۸", null, "ي", null, null));
+        Assert.True(PersianPlateHelper.MatchesPlateSections("۶۸ ایران ۱۱۴ ك ۹۸", null, "ک", null, null));
+        Assert.False(PersianPlateHelper.MatchesPlateSections("", null, "ع", null, null));
+        Assert.True(PersianPlateHelper.MatchesPlateSections("", null, " ", null, null));
+    }
 }

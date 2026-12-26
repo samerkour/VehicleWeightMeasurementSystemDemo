@@ -173,7 +173,18 @@ public sealed class VehicleReportRequestParser
             return false;
         }
 
-        var plateTokens = PersianPlateHelper.BuildSearchTokens(request.Plate);
+        var platePart1 = PersianPlateHelper.NormalizeSectionQuery(request.Part1);
+        var plateLetter = PersianPlateHelper.NormalizeSectionQuery(request.Letter);
+        var platePart2 = PersianPlateHelper.NormalizeSectionQuery(request.Part2);
+        var platePart3 = PersianPlateHelper.NormalizeSectionQuery(request.Part3);
+        var hasPlateSections =
+            platePart1.Length > 0 ||
+            plateLetter.Length > 0 ||
+            platePart2.Length > 0 ||
+            platePart3.Length > 0;
+        var plateTokens = hasPlateSections
+            ? Array.Empty<string>()
+            : PersianPlateHelper.BuildSearchTokens(request.Plate);
 
         var sort = "timestamp";
         if (!string.IsNullOrWhiteSpace(request.Sort) &&
@@ -207,8 +218,14 @@ public sealed class VehicleReportRequestParser
             ToDateJalali = toDate,
             FromTimeText = fromTimeText,
             ToTimeText = toTimeText,
-            PlateRaw = string.IsNullOrWhiteSpace(request.Plate) ? null : request.Plate.Trim(),
+            PlateRaw = hasPlateSections || string.IsNullOrWhiteSpace(request.Plate)
+                ? null
+                : request.Plate.Trim(),
             PlateSearchTokens = plateTokens,
+            Part1 = platePart1,
+            Letter = plateLetter,
+            Part2 = platePart2,
+            Part3 = platePart3,
             MinGrossWeight = minGross,
             MaxGrossWeight = maxGross,
             MinAllowedWeight = minAllowed,

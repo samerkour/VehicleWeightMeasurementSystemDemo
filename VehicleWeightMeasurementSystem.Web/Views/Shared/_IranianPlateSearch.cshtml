@@ -3,7 +3,7 @@
     var hintId = string.IsNullOrWhiteSpace(Model.Hint)
         ? null
         : string.IsNullOrWhiteSpace(Model.HintId)
-            ? Model.Id + "Hint"
+            ? Model.Part1Id + "Hint"
             : Model.HintId;
 
     var describedByParts = new List<string>();
@@ -17,7 +17,7 @@
     }
 
     var describedBy = describedByParts.Count == 0 ? null : string.Join(" ", describedByParts);
-    var inputName = string.IsNullOrWhiteSpace(Model.Name) ? null : Model.Name;
+    var labelId = Model.Part1Id + "GroupLabel";
     var wrapperClass = string.IsNullOrWhiteSpace(Model.CssClass)
         ? "plate-search"
         : "plate-search " + Model.CssClass;
@@ -29,10 +29,13 @@
     var bodyClass = Model.UseRealisticPlate
         ? "plate-search-body plate-search-body--realistic"
         : "plate-search-body";
+    var sectionsClass = Model.UseRealisticPlate
+        ? "plate-search-sections plate-search-sections--realistic"
+        : "plate-search-sections";
 }
 
 <div class="@wrapperClass" data-plate-search>
-    <label class="@(Model.ShowLabel ? "plate-search-label" : "plate-search-sr-only")" for="@Model.Id">@Model.Label</label>
+    <span id="@labelId" class="@(Model.ShowLabel ? "plate-search-label" : "plate-search-sr-only")">@Model.Label</span>
 
     <div class="plate-search-control">
         @if (Model.ShowIcon)
@@ -40,7 +43,7 @@
             <span class="search-icon plate-search-icon" aria-hidden="true">⌕</span>
         }
 
-        <div class="@bodyClass">
+        <div class="@bodyClass" role="group" aria-labelledby="@labelId">
             @if (Model.UseRealisticPlate)
             {
                 <div class="plate-realistic-country" aria-hidden="true">
@@ -54,40 +57,90 @@
                         <span>IRAN</span>
                     </span>
                 </div>
-
-                <div class="plate-search-sections plate-search-sections--realistic" aria-hidden="true">
-                    <span class="plate-section plate-section--digits">۶۸</span>
-                    <span class="plate-section plate-section--letter">ع</span>
-                    <span class="plate-section plate-section--digits">۱۱۴</span>
-                    <span class="plate-section plate-section--region">
-                        <span class="plate-region-label">ایــران</span>
-                        <span class="plate-region-code">۹۸</span>
-                    </span>
-                </div>
-            }
-            else
-            {
-                <div class="plate-search-sections" aria-hidden="true">
-                    <span class="plate-section plate-section--outer">۶۸</span>
-                    <span class="plate-section plate-section--iran">ایران</span>
-                    <span class="plate-section plate-section--middle">۱۱۴</span>
-                    <span class="plate-section plate-section--letter">ع</span>
-                    <span class="plate-section plate-section--outer">۹۸</span>
-                </div>
             }
 
-            <input id="@Model.Id"
-                   name="@inputName"
-                   type="@Model.InputType"
-                   class="plate-search-input"
-                   placeholder="@Model.Placeholder"
-                   maxlength="@Model.MaxLength"
-                   dir="rtl"
-                   autocomplete="off"
-                   autocapitalize="off"
-                   spellcheck="false"
-                   aria-describedby="@describedBy" />
+            <div class="@sectionsClass">
+                <div class="plate-section plate-section--part1">
+                    <input id="@Model.Part1Id"
+                           name="@Model.Part1Name"
+                           type="text"
+                           class="plate-input"
+                           data-plate-section="part1"
+                           inputmode="numeric"
+                           maxlength="2"
+                           placeholder="@Model.Part1Placeholder"
+                           dir="ltr"
+                           autocomplete="off"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           aria-label="دو رقم اول پلاک"
+                           title="دو رقم اول پلاک"
+                           aria-describedby="@describedBy" />
+                </div>
+
+                <div class="plate-section plate-section--letter">
+                    <input id="@Model.LetterId"
+                           name="@Model.LetterName"
+                           type="text"
+                           class="plate-input"
+                           data-plate-section="letter"
+                           maxlength="1"
+                           placeholder="@Model.LetterPlaceholder"
+                           dir="rtl"
+                           autocomplete="off"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           aria-label="حرف پلاک"
+                           title="حرف پلاک"
+                           aria-describedby="@describedBy" />
+                </div>
+
+                <div class="plate-section plate-section--part2">
+                    <input id="@Model.Part2Id"
+                           name="@Model.Part2Name"
+                           type="text"
+                           class="plate-input"
+                           data-plate-section="part2"
+                           inputmode="numeric"
+                           maxlength="3"
+                           placeholder="@Model.Part2Placeholder"
+                           dir="ltr"
+                           autocomplete="off"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           aria-label="سه رقم میانی پلاک"
+                           title="سه رقم میانی پلاک"
+                           aria-describedby="@describedBy" />
+                </div>
+
+                <div class="plate-section plate-section--region">
+                    <span class="plate-region-label" aria-hidden="true">ایــران</span>
+                    <input id="@Model.Part3Id"
+                           name="@Model.Part3Name"
+                           type="text"
+                           class="plate-input"
+                           data-plate-section="part3"
+                           inputmode="numeric"
+                           maxlength="2"
+                           placeholder="@Model.Part3Placeholder"
+                           dir="ltr"
+                           autocomplete="off"
+                           autocapitalize="off"
+                           spellcheck="false"
+                           aria-label="دو رقم آخر پلاک"
+                           title="دو رقم آخر پلاک"
+                           aria-describedby="@describedBy" />
+                </div>
+            </div>
         </div>
+
+        <button type="button"
+                class="plate-search-clear"
+                data-plate-clear
+                aria-label="پاک کردن همه بخش‌های پلاک"
+                title="پاک کردن پلاک">
+            <span aria-hidden="true">×</span>
+        </button>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(Model.Hint))

@@ -38,6 +38,9 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
     private static readonly MethodInfo StringContainsMethod =
         typeof(string).GetMethod(nameof(string.Contains), new[] { typeof(string) })!;
 
+    private static readonly MethodInfo StringSubstringMethod =
+        typeof(string).GetMethod(nameof(string.Substring), new[] { typeof(int), typeof(int) })!;
+
     private static readonly MethodInfo StringConcatMethod =
         typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(string), typeof(string) })!;
 
@@ -517,28 +520,71 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
     private static Expression<Func<VehicleRecord, bool>> BuildPlatePredicate(VehicleReportFilter filter)
     {
         var parameter = Expression.Parameter(typeof(VehicleRecord), "vehicle");
-        var normalizedPlate = BuildNormalizedPlateBody(parameter);
-
-        // Each query token must appear in the normalized stored plate. Tokens
-        // come from whitespace/separator boundaries and digit/letter
-        // transitions, so sections can be entered in any order.
         Expression? body = null;
-        foreach (var token in filter.PlateSearchTokens)
-        {
-            if (string.IsNullOrEmpty(token))
-            {
-                continue;
-            }
 
-            var condition = Expression.Call(
-                normalizedPlate,
-                StringContainsMethod,
-                Expression.Constant(token));
-            body = body is null ? condition : Expression.AndAlso(body, condition);
+        if (filter.HasPlateSections)
+        {
+            var normalizedPlate = BuildNormalizedPlateBody(parameter);
+
+            // Standard compact stored plate layout:
+            // part1(0..1) + ایران(2..6) + part2(7..9) + letter(10) + part3(11..12).
+            // Shorter/malformed plate values cannot match any populated section.
+            body = Expression.GreaterThanOrEqual(
+                Expression.Property(normalizedPlate, nameof(string.Length)),
+                Expression.Constant(13));
+
+            body = AddSectionCondition(body, normalizedPlate, filter.Part1, 0, 2);
+            body = AddSectionCondition(body, normalizedPlate, filter.Letter, 10, 1);
+            body = AddSectionCondition(body, normalizedPlate, filter.Part2, 7, 3);
+            body = AddSectionCondition(body, normalizedPlate, filter.Part3, 11, 2);
+        }
+
+        // Legacy single-field query tokens remain supported when no section
+        // field is populated. Each token must appear in the normalized plate.
+        if (filter.PlateSearchTokens.Count > 0)
+        {
+            var normalizedTokensPlate = BuildNormalizedPlateBody(parameter);
+            foreach (var token in filter.PlateSearchTokens)
+            {
+                if (string.IsNullOrEmpty(token))
+                {
+                    continue;
+                }
+
+                var condition = Expression.Call(
+                    normalizedTokensPlate,
+                    StringContainsMethod,
+                    Expression.Constant(token));
+                body = body is null ? condition : Expression.AndAlso(body, condition);
+            }
         }
 
         body ??= Expression.Constant(true);
         return Expression.Lambda<Func<VehicleRecord, bool>>(body, parameter);
+    }
+
+    private static Expression AddSectionCondition(
+        Expression body,
+        Expression normalizedPlate,
+        string value,
+        int start,
+        int length)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return body;
+        }
+
+        var section = Expression.Call(
+            normalizedPlate,
+            StringSubstringMethod,
+            Expression.Constant(start),
+            Expression.Constant(length));
+        var condition = Expression.Call(
+            section,
+            StringContainsMethod,
+            Expression.Constant(value));
+        return Expression.AndAlso(body, condition);
     }
 
     private static Expression<Func<VehicleRecord, bool>> BuildCrimeCodesPredicate(

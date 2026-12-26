@@ -22,7 +22,7 @@
         rows: new Map(),
         sortKey: 'timestamp',
         sortDir: 'desc',
-        search: [],
+        search: { part1: '', letter: '', part2: '', part3: '' },
         violation: 'all',
         hls: null,
         camera: null,
@@ -58,7 +58,10 @@
 
     function cacheElements() {
         els.tbody = document.getElementById('vehicleRows');
-        els.search = document.getElementById('searchInput');
+        els.plateSearch = document.querySelector('[data-plate-search]');
+        els.plateInputs = els.plateSearch
+            ? Array.prototype.slice.call(els.plateSearch.querySelectorAll('input[data-plate-section]'))
+            : [];
         els.violation = document.getElementById('violationFilter');
         els.visibleCount = document.getElementById('visibleCount');
         els.statTotal = document.getElementById('statTotal');
@@ -107,18 +110,21 @@
             });
         });
 
-        if (els.search) {
+        if (els.plateInputs && els.plateInputs.length > 0) {
             let timer = null;
             const applySearch = function () {
-                state.search = plateSearch.buildSearchTokens(els.search.value);
+                state.search = plateSearch.getSectionFilterFrom(els.plateSearch);
                 scheduleRender();
             };
             const scheduleSearch = function () {
                 window.clearTimeout(timer);
                 timer = window.setTimeout(applySearch, 120);
             };
-            els.search.addEventListener('input', scheduleSearch);
-            els.search.addEventListener('search', scheduleSearch);
+            els.plateInputs.forEach(function (input) {
+                input.addEventListener('input', scheduleSearch);
+                input.addEventListener('search', scheduleSearch);
+                input.addEventListener('change', scheduleSearch);
+            });
         }
 
         if (els.violation) {
@@ -290,10 +296,8 @@
         if (state.violation === 'weight' && !row.weightViolation) return false;
         if (state.violation === 'none' && (row.speedViolation || row.weightViolation)) return false;
 
-        if (state.search.length > 0) {
-            if (!plateSearch.matchesTokens(row.plateNumber, state.search)) {
-                return false;
-            }
+        if (!plateSearch.matchesSectionFilter(row.plateNumber, state.search)) {
+            return false;
         }
 
         return true;

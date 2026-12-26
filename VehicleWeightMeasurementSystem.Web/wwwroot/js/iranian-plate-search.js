@@ -3,7 +3,9 @@
 
     const PERSIAN_DIGITS = '\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9';
     const IRAN_LABEL = '\u0627\u06CC\u0631\u0627\u0646';
+    const SECTION_KEYS = ['part1', 'letter', 'part2', 'part3'];
     const INVISIBLE_PATTERN = /[\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u0640\u064B-\u065F\u0670]/g;
+    const SECTION_SEPARATOR_PATTERN = /[\s\u00A0\u00AD\u00B7\u2022\u2013\u2014\-\/\\|_.,\u060C;\u061B:\u066C\u066B]/g;
     const LETTER_NORMALIZATIONS = [
         ['\u064A', '\u06CC'], // Arabic yeh -> Persian yeh
         ['\u0649', '\u06CC'], // Alef maksura -> Persian yeh
@@ -93,9 +95,93 @@
         return result;
     }
 
-    // Mirrors the server's tokenization: separators/spaces split tokens and
-    // compact input is also split at digit/letter transitions and around the
-    // "ایران" label, making section order irrelevant during matching.
+    // Query form for one plate section: digits/letters normalized, optional
+    // whitespace and separator characters ignored. The raw input field is never
+    // rewritten; this is only used for matching.
+    function normalizeSectionQuery(value) {
+        return normalizeSearchCharacters(value).replace(SECTION_SEPARATOR_PATTERN, '');
+    }
+
+    function emptyPlateSections() {
+        return { part1: '', letter: '', part2: '', part3: '' };
+    }
+
+    // Standard stored compact form: part1(2) + ایران(5) + part2(3) + letter(1)
+    // + part3(2). Positions match the SQL predicate in VehicleReportQuery.
+    function extractPlateSections(storedPlate) {
+        const compact = normalizeSearchComparison(storedPlate);
+        if (compact.length < 13) {
+            return emptyPlateSections();
+        }
+
+        return {
+            part1: compact.slice(0, 2),
+            letter: compact.slice(10, 11),
+            part2: compact.slice(7, 10),
+            part3: compact.slice(11, 13)
+        };
+    }
+
+    function buildSectionFilter(values) {
+        const source = values || {};
+        return {
+            part1: normalizeSectionQuery(source.part1),
+            letter: normalizeSectionQuery(source.letter),
+            part2: normalizeSectionQuery(source.part2),
+            part3: normalizeSectionQuery(source.part3)
+        };
+    }
+
+    function readSectionValues(root) {
+        const values = emptyPlateSections();
+        const scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+        const inputs = scope.querySelectorAll('input[data-plate-section]');
+        inputs.forEach(function (input) {
+            const key = input.dataset.plateSection;
+            if (SECTION_KEYS.indexOf(key) !== -1) {
+                values[key] = String(input.value == null ? '' : input.value);
+            }
+        });
+        return values;
+    }
+
+    function getSectionFilterFrom(root) {
+        return buildSectionFilter(readSectionValues(root));
+    }
+
+    function hasSectionFilter(filter) {
+        if (!filter) {
+            return false;
+        }
+        return SECTION_KEYS.some(function (key) {
+            return typeof filter[key] === 'string' && filter[key].length > 0;
+        });
+    }
+
+    // Every populated section must match only its own stored section. Numeric
+    // fields use substring matching for partial queries; empty sections are
+    // ignored and the populated ones are combined with AND.
+    function matchesSectionFilter(storedPlate, filter) {
+        if (!hasSectionFilter(filter)) {
+            return true;
+        }
+
+        const sections = extractPlateSections(storedPlate);
+        if (!SECTION_KEYS.some(function (key) { return sections[key].length > 0; })) {
+            return false;
+        }
+
+        return SECTION_KEYS.every(function (key) {
+            const query = filter[key];
+            return !query || sections[key].indexOf(query) !== -1;
+        });
+    }
+
+    function matchesSections(storedPlate, values) {
+        return matchesSectionFilter(storedPlate, buildSectionFilter(values));
+    }
+
+    // Legacy token-based helpers retained for compatibility with older callers.
     function buildSearchTokens(value) {
         const normalized = normalizeSearchCharacters(value);
         if (!normalized) {
@@ -122,8 +208,6 @@
             const token = current;
             const wasDigit = currentIsDigit === true;
             if (wasDigit && token.length === 4) {
-                // Adjacent two-digit end sections can touch in a compact
-                // reordered query; no Iranian section contains four digits.
                 addToken(token.slice(0, 2));
                 addToken(token.slice(2));
             } else {
@@ -187,12 +271,41 @@
             return;
         }
 
-        const input = wrapper.querySelector('.plate-search-input');
-        if (!input) {
+        const inputs = wrapper.querySelectorAll('input[data-plate-section]');
+        let hasValue = false;
+        inputs.forEach(function (input) {
+            if (String(input.value || '').trim().length > 0) {
+                hasValue = true;
+            }
+        });
+        wrapper.classList.toggle('has-value', hasValue);
+
+        const clear = wrapper.querySelector('[data-plate-clear]');
+        if (clear) {
+            clear.disabled = !hasValue;
+        }
+    }
+
+    function clearComponent(wrapper) {
+        if (!wrapper) {
             return;
         }
 
-        wrapper.classList.toggle('has-value', String(input.value || '').trim().length > 0);
+        const inputs = wrapper.querySelectorAll('input[data-plate-section]');
+        inputs.forEach(function (input) {
+            if (input.value === '') {
+                return;
+            }
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        syncComponent(wrapper);
+        if (inputs.length > 0) {
+            inputs[0].focus();
+        }
+        wrapper.dispatchEvent(new Event('plate-search:clear', { bubbles: true }));
     }
 
     function initialize(root) {
@@ -203,8 +316,8 @@
                 return;
             }
 
-            const input = wrapper.querySelector('.plate-search-input');
-            if (!input) {
+            const inputs = wrapper.querySelectorAll('input[data-plate-section]');
+            if (!inputs.length) {
                 return;
             }
 
@@ -213,11 +326,20 @@
                 syncComponent(wrapper);
             };
 
-            input.addEventListener('input', sync);
-            input.addEventListener('change', sync);
-            input.addEventListener('search', sync);
+            inputs.forEach(function (input) {
+                input.addEventListener('input', sync);
+                input.addEventListener('change', sync);
+            });
 
-            const form = input.form;
+            const clear = wrapper.querySelector('[data-plate-clear]');
+            if (clear) {
+                clear.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    clearComponent(wrapper);
+                });
+            }
+
+            const form = inputs[0].form;
             if (form && form.dataset.plateSearchResetBound !== 'true') {
                 form.dataset.plateSearchResetBound = 'true';
                 form.addEventListener('reset', function () {
@@ -233,13 +355,23 @@
 
     window.IranianPlateSearch = {
         IRAN_LABEL: IRAN_LABEL,
+        SECTION_KEYS: SECTION_KEYS,
         normalizeDisplay: normalizeDisplay,
         normalizeSearchCharacters: normalizeSearchCharacters,
         normalizeSearchComparison: normalizeSearchComparison,
         normalizeDigitsToAscii: normalizeDigitsToAscii,
+        normalizeSectionQuery: normalizeSectionQuery,
+        extractPlateSections: extractPlateSections,
+        buildSectionFilter: buildSectionFilter,
+        readSectionValues: readSectionValues,
+        getSectionFilterFrom: getSectionFilterFrom,
+        hasSectionFilter: hasSectionFilter,
+        matchesSectionFilter: matchesSectionFilter,
+        matchesSections: matchesSections,
         buildSearchTokens: buildSearchTokens,
         matchesTokens: matchesTokens,
         matches: matches,
+        clearComponent: clearComponent,
         initialize: initialize
     };
 

@@ -100,14 +100,18 @@
                 <div class="filter-field filter-span-2">
                     <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
                     {
-                        Id = "plate",
-                        Name = "plate",
                         Label = "پلاک خودرو",
                         ShowLabel = true,
-                        Placeholder = "مثال: ۶۸ ایران ۱۱۴ ع ۹۸ یا ۱۱۴ ع ۹۸",
-                        Hint = "جستجوی بخشی از پلاک، با ارقام فارسی/عربی/انگلیسی و در هر دو ترتیب اجزا.",
+                        Part1Id = "part1",
+                        Part1Name = "part1",
+                        LetterId = "letter",
+                        LetterName = "letter",
+                        Part2Id = "part2",
+                        Part2Name = "part2",
+                        Part3Id = "part3",
+                        Part3Name = "part3",
+                        Hint = "هر بخش پلاک را جداگانه وارد کنید؛ بخش‌های خالی نادیده گرفته می‌شوند و ارقام فارسی/عربی/انگلیسی و حروف عربی/فارسی یکسان‌سازی می‌شوند.",
                         HintId = "plateHelp",
-                        InputType = "text",
                         CssClass = "plate-search--filter"
                     })" />
                 </div>

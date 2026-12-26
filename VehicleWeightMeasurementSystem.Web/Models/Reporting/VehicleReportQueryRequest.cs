@@ -21,7 +21,16 @@ public sealed class VehicleReportQueryRequest
     /// <summary>Optional alias for <see cref="ToDate"/>; may include an inline time.</summary>
     public string? To { get; set; }
 
+    /// <summary>Legacy single-field plate query; new UI sends the four sections below.</summary>
     public string? Plate { get; set; }
+
+    public string? Part1 { get; set; }
+
+    public string? Letter { get; set; }
+
+    public string? Part2 { get; set; }
+
+    public string? Part3 { get; set; }
 
     public string? MinGrossWeight { get; set; }
 

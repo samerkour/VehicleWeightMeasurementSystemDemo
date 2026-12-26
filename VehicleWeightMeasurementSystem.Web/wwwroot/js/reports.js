@@ -17,7 +17,8 @@
 
     const FILTER_FIELDS = [
         'fromDate', 'fromTime', 'toDate', 'toTime',
-        'plate', 'lineId', 'violationStatus', 'crimeCodes',
+        'part1', 'letter', 'part2', 'part3',
+        'lineId', 'violationStatus', 'crimeCodes',
         'minGrossWeight', 'maxGrossWeight',
         'minAllowedWeight', 'maxAllowedWeight',
         'minOverWeight', 'maxOverWeight',
@@ -602,6 +603,13 @@
     /* ------------------------------------------------------- input helpers */
 
     function prettifyInput(input) {
+        // Plate section fields are intentionally left untouched: users may type
+        // or paste Persian, Arabic or English digits without the UI rewriting
+        // their input.
+        if (input.closest && input.closest('[data-plate-search]')) {
+            return;
+        }
+
         const id = input.id;
         const raw = String(input.value || '').trim();
         if (!raw) {

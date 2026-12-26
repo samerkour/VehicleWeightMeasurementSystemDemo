@@ -94,11 +94,16 @@
                 <div class="toolbar">
                     <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
                     {
-                        Id = "searchInput",
                         Label = "جستجو بر اساس پلاک",
                         ShowLabel = false,
-                        Placeholder = "۶۸ ایران ۱۱۴ ع ۹۸",
-                        InputType = "search",
+                        Part1Id = "part1",
+                        Part1Name = "part1",
+                        LetterId = "letter",
+                        LetterName = "letter",
+                        Part2Id = "part2",
+                        Part2Name = "part2",
+                        Part3Id = "part3",
+                        Part3Name = "part3",
                         UseRealisticPlate = true,
                         CssClass = "plate-search--toolbar"
                     })" />

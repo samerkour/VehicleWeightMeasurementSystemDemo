@@ -31,6 +31,24 @@ public sealed class VehicleReportFilter
 
     public IReadOnlyList<string> PlateSearchTokens { get; init; } = Array.Empty<string>();
 
+    /// <summary>Normalized first two-digit plate section (stored leftmost pair).</summary>
+    public string Part1 { get; init; } = string.Empty;
+
+    /// <summary>Normalized single-letter plate section.</summary>
+    public string Letter { get; init; } = string.Empty;
+
+    /// <summary>Normalized three-digit middle plate section.</summary>
+    public string Part2 { get; init; } = string.Empty;
+
+    /// <summary>Normalized last two-digit plate section (stored rightmost pair).</summary>
+    public string Part3 { get; init; } = string.Empty;
+
+    public bool HasPlateSections =>
+        Part1.Length > 0 ||
+        Letter.Length > 0 ||
+        Part2.Length > 0 ||
+        Part3.Length > 0;
+
     public double? MinGrossWeight { get; init; }
 
     public double? MaxGrossWeight { get; init; }
@@ -57,7 +75,7 @@ public sealed class VehicleReportFilter
 
     public int? LineId { get; init; }
 
-    public bool HasPlate => PlateSearchTokens.Count > 0;
+    public bool HasPlate => HasPlateSections || PlateSearchTokens.Count > 0;
 
     public bool HasAnyFilter =>
         FromInclusive.HasValue ||

@@ -117,11 +117,196 @@ public sealed class VehicleReportQueryTests
         Assert.True(parameters.Filter.HasPlate);
     }
 
+    [Theory]
+    [InlineData("۶۸", null, null, null)]
+    [InlineData("6", null, null, null)]
+    [InlineData("8", null, null, null)]
+    [InlineData("٦٨", null, null, null)]
+    [InlineData(null, "ع", null, null)]
+    [InlineData(null, null, "۱۱۴", null)]
+    [InlineData(null, null, "11", null)]
+    [InlineData(null, null, "1", null)]
+    [InlineData(null, null, "١-١٤", null)]
+    [InlineData(null, null, null, "۹۸")]
+    [InlineData(null, null, null, "9")]
+    [InlineData(null, null, null, "٩/٨")]
+    [InlineData("۶۸", "ع", "۱۱۴", "۹۸")]
+    [InlineData("۶۸", null, "۱۱۴", null)]
+    [InlineData(null, "ع", null, "۹۸")]
+    public async Task SearchAsync_FiltersByIndependentPlateSections(
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        using var database = new SqliteTestDatabase();
+        var parameters = ParseSections(part1, letter, part2, part3);
+
+        Assert.True(parameters.Filter.HasPlateSections);
+        Assert.True(parameters.Filter.HasPlate);
+
+        var page = await database.Query.SearchAsync(parameters, CancellationToken.None);
+
+        Assert.Equal(new[] { 1, 3 }, page.Items.Select(item => item.Id).OrderBy(id => id).ToArray());
+    }
+
+    [Theory]
+    [InlineData("۱۱۴", null, null, null)]
+    [InlineData("۱۹۸", null, null, null)]
+    [InlineData(null, null, "۶۸", null)]
+    [InlineData(null, null, null, "۱۱۴")]
+    [InlineData("۶۸", null, "۳۴۵", null)]
+    [InlineData("۱۲", null, "۱۱۴", null)]
+    [InlineData("۶۸", "ب", null, null)]
+    [InlineData("۶۸", "ع", "۱۱۴", "۶۷")]
+    [InlineData("۶۸", null, null, "۹۹")]
+    public async Task SearchAsync_RejectsSectionMismatchesAndCrossSectionValues(
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        using var database = new SqliteTestDatabase();
+        var page = await database.Query.SearchAsync(
+            ParseSections(part1, letter, part2, part3),
+            CancellationToken.None);
+
+        Assert.Empty(page.Items);
+    }
+
+    [Fact]
+    public async Task SearchAsync_CombinesPopulatedSectionsWithAnd()
+    {
+        using var database = new SqliteTestDatabase();
+
+        var matched = await database.Query.SearchAsync(
+            ParseSections("۱۲", "ب", "۳۴۵", "۶۷"),
+            CancellationToken.None);
+        Assert.Equal(new[] { 2 }, matched.Items.Select(item => item.Id).ToArray());
+
+        var mismatched = await database.Query.SearchAsync(
+            ParseSections("۱۲", "ب", "۱۱۴", "۶۷"),
+            CancellationToken.None);
+        Assert.Empty(mismatched.Items);
+    }
+
+    [Theory]
+    [InlineData("ی")]
+    [InlineData("ي")]
+    public async Task SearchAsync_NormalizesArabicLetterVariantInLetterSection(string letter)
+    {
+        using var database = new SqliteTestDatabase("۶۸ ایران ۱۱۴ ي ۹۸");
+        var page = await database.Query.SearchAsync(
+            ParseSections(null, letter, null, null),
+            CancellationToken.None);
+
+        Assert.Equal(new[] { 4 }, page.Items.Select(item => item.Id).ToArray());
+    }
+
+    [Fact]
+    public async Task SearchAsync_SectionFilterPreservesRawPlateAndDisplay()
+    {
+        using var database = new SqliteTestDatabase();
+        var page = await database.Query.SearchAsync(
+            ParseSections("۶۸", "ع", "۱۱۴", "۹۸"),
+            CancellationToken.None);
+        var row = Assert.Single(page.Items, item => item.Id == 1);
+
+        Assert.Equal(StoredPlate, row.PlateNumber);
+        Assert.Equal(StoredPlate, row.PlateDisplay);
+    }
+
+    [Fact]
+    public void RequestParser_NormalizesFourPlateSectionsAndIgnoresWhitespace()
+    {
+        var parser = new VehicleReportRequestParser(Options.Create(new ReportingOptions()));
+        Assert.True(
+            parser.TryParse(
+                new VehicleReportQueryRequest
+                {
+                    Part1 = " ۶۸ ",
+                    Letter = " ي ",
+                    Part2 = "١-١٤",
+                    Part3 = " ۹/۸ "
+                },
+                out var parameters,
+                out var error),
+            error);
+
+        Assert.Equal("68", parameters.Filter.Part1);
+        Assert.Equal("ی", parameters.Filter.Letter);
+        Assert.Equal("114", parameters.Filter.Part2);
+        Assert.Equal("98", parameters.Filter.Part3);
+        Assert.True(parameters.Filter.HasPlateSections);
+        Assert.True(parameters.Filter.HasPlate);
+        Assert.Empty(parameters.Filter.PlateSearchTokens);
+        Assert.Null(parameters.Filter.PlateRaw);
+
+        Assert.True(
+            parser.TryParse(
+                new VehicleReportQueryRequest
+                {
+                    Part1 = " ",
+                    Letter = "\t",
+                    Part2 = "-",
+                    Part3 = null
+                },
+                out var empty,
+                out error),
+            error);
+        Assert.False(empty.Filter.HasPlateSections);
+        Assert.False(empty.Filter.HasPlate);
+    }
+
+    [Fact]
+    public void BuildPlatePredicate_TranslatesSectionFiltersToSqlServer()
+    {
+        var parameters = ParseSections("۶۸", "ع", "۱۱۴", "۹۸");
+        var method = typeof(VehicleReportQuery).GetMethod(
+            "BuildPlatePredicate",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(method);
+
+        var predicate = (Expression<Func<VehicleRecord, bool>>)method!.Invoke(null, new object[] { parameters.Filter })!;
+        var options = new DbContextOptionsBuilder<MonitoringDbContext>()
+            .UseSqlServer("Server=.;Database=VehicleWeightQueryTranslationOnly;Trusted_Connection=True;TrustServerCertificate=True;")
+            .Options;
+
+        using var context = new MonitoringDbContext(options);
+        var sql = context.Vehicles.Where(predicate).ToQueryString();
+
+        Assert.Contains("REPLACE(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SUBSTRING(", sql, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(4, CountOccurrences(sql, "LIKE", StringComparison.OrdinalIgnoreCase));
+    }
+
     private static VehicleReportQueryParameters Parse(string? plate)
     {
         var parser = new VehicleReportRequestParser(Options.Create(new ReportingOptions()));
         Assert.True(
             parser.TryParse(new VehicleReportQueryRequest { Plate = plate }, out var parameters, out var error),
+            error);
+        return parameters;
+    }
+
+    private static VehicleReportQueryParameters ParseSections(
+        string? part1,
+        string? letter,
+        string? part2,
+        string? part3)
+    {
+        var parser = new VehicleReportRequestParser(Options.Create(new ReportingOptions()));
+        Assert.True(
+            parser.TryParse(
+                new VehicleReportQueryRequest
+                {
+                    Part1 = part1,
+                    Letter = letter,
+                    Part2 = part2,
+                    Part3 = part3
+                },
+                out var parameters,
+                out var error),
             error);
         return parameters;
     }
@@ -144,7 +329,7 @@ public sealed class VehicleReportQueryTests
         private readonly SqliteConnection _connection;
         private readonly DbContextOptions<MonitoringDbContext> _options;
 
-        public SqliteTestDatabase()
+        public SqliteTestDatabase(params string[] extraPlates)
         {
             _connection = new SqliteConnection("Data Source=:memory:");
             _connection.Open();
@@ -158,6 +343,10 @@ public sealed class VehicleReportQueryTests
                 CreateVehicle(1, StoredPlate),
                 CreateVehicle(2, OtherPlate),
                 CreateVehicle(3, ArabicStoredPlate));
+            for (var i = 0; i < extraPlates.Length; i++)
+            {
+                context.Vehicles.Add(CreateVehicle(4 + i, extraPlates[i]));
+            }
             context.SaveChanges();
 
             Query = new VehicleReportQuery(

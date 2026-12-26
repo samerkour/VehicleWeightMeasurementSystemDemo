@@ -121,7 +121,7 @@
     font-weight: 600;
 }
 
-.filter-field input[type="text"],
+.filter-field input[type="text"]:not(.plate-input),
 .filter-field select,
 .range-inputs input,
 .page-size-label select {
@@ -138,13 +138,13 @@
     transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.filter-field input::placeholder,
+.filter-field input:not(.plate-input)::placeholder,
 .range-inputs input::placeholder {
     color: var(--muted-2);
     opacity: .85;
 }
 
-.filter-field input:focus,
+.filter-field input:not(.plate-input):focus,
 .filter-field select:focus,
 .range-inputs input:focus,
 .page-size-label select:focus {
