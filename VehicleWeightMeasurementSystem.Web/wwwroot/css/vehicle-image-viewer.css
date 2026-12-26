@@ -8,8 +8,8 @@
 }
 
 .data-grid thead th.image-header:hover {
-    color: #c8d6ef;
-    background: #182742;
+    color: var(--table-header-fg);
+    background: var(--table-header-bg);
 }
 
 .data-grid td.image-cell {
@@ -22,10 +22,10 @@
     justify-content: center;
     gap: 6px;
     padding: 6px 11px;
-    border: 1px solid rgba(96, 165, 250, .42);
+    border: 1px solid var(--image-btn-border);
     border-radius: 8px;
-    background: rgba(59, 130, 246, .14);
-    color: #dbeafe;
+    background: var(--image-btn-bg);
+    color: var(--image-btn-fg);
     font-family: inherit;
     font-size: 11.5px;
     font-weight: 600;
@@ -36,8 +36,8 @@
 }
 
 .btn-image:hover {
-    background: rgba(59, 130, 246, .26);
-    border-color: rgba(96, 165, 250, .7);
+    background: var(--image-btn-bg-hover);
+    border-color: var(--image-btn-border-hover);
 }
 
 .btn-image:active {
@@ -70,7 +70,7 @@ body.image-modal-open {
 .image-modal-backdrop {
     position: absolute;
     inset: 0;
-    background: rgba(3, 7, 18, .78);
+    background: var(--modal-backdrop);
     backdrop-filter: blur(4px);
 }
 
@@ -81,10 +81,10 @@ body.image-modal-open {
     flex-direction: column;
     width: min(960px, 100%);
     max-height: calc(100vh - 48px);
-    border: 1px solid var(--border-2, #2c4468);
+    border: 1px solid var(--border-2);
     border-radius: 16px;
-    background: linear-gradient(180deg, #16243c 0%, #0d1729 100%);
-    box-shadow: 0 28px 80px rgba(0, 0, 0, .55);
+    background: var(--modal-dialog-bg);
+    box-shadow: var(--modal-dialog-shadow);
     overflow: hidden;
 }
 
@@ -94,20 +94,20 @@ body.image-modal-open {
     justify-content: space-between;
     gap: 16px;
     padding: 16px 18px;
-    border-bottom: 1px solid var(--border, #223553);
-    background: rgba(24, 39, 66, .85);
+    border-bottom: 1px solid var(--border);
+    background: var(--modal-header-bg);
 }
 
 .image-modal-header h2 {
     margin: 0;
-    color: #fff;
+    color: var(--text-strong);
     font-size: 16px;
     font-weight: 700;
 }
 
 .image-modal-meta {
     margin: 4px 0 0;
-    color: var(--muted, #93a6c6);
+    color: var(--muted);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
 }
@@ -118,10 +118,10 @@ body.image-modal-open {
     place-items: center;
     width: 34px;
     height: 34px;
-    border: 1px solid var(--border-2, #2c4468);
+    border: 1px solid var(--border-2);
     border-radius: 9px;
-    background: rgba(11, 20, 36, .65);
-    color: #dbe7fb;
+    background: var(--modal-close-bg);
+    color: var(--modal-close-fg);
     font-size: 22px;
     line-height: 1;
     cursor: pointer;
@@ -129,13 +129,13 @@ body.image-modal-open {
 }
 
 .image-modal-close:hover {
-    background: rgba(239, 68, 68, .2);
-    border-color: rgba(239, 68, 68, .5);
-    color: #fff;
+    background: var(--modal-close-hover-bg);
+    border-color: var(--modal-close-hover-border);
+    color: var(--modal-close-hover-fg);
 }
 
 .image-modal-close:focus-visible {
-    outline: 2px solid var(--accent-2, #60a5fa);
+    outline: 2px solid var(--accent-2);
     outline-offset: 2px;
 }
 
@@ -146,9 +146,7 @@ body.image-modal-open {
     min-height: 280px;
     padding: 18px;
     overflow: auto;
-    background:
-        radial-gradient(600px 300px at 50% 0%, rgba(59, 130, 246, .12), transparent 70%),
-        #070f1d;
+    background: var(--modal-body-bg);
 }
 
 .image-modal-loader {
@@ -156,7 +154,7 @@ body.image-modal-open {
     flex-direction: column;
     align-items: center;
     gap: 12px;
-    color: var(--muted, #93a6c6);
+    color: var(--muted);
     font-size: 13px;
 }
 
@@ -178,16 +176,16 @@ body.image-modal-open {
     max-height: calc(100vh - 190px);
     border-radius: 8px;
     object-fit: contain;
-    box-shadow: 0 10px 32px rgba(0, 0, 0, .42);
+    box-shadow: var(--modal-image-shadow);
 }
 
 .image-modal-message {
     max-width: 520px;
     padding: 16px 20px;
-    border: 1px dashed rgba(245, 158, 11, .45);
+    border: 1px dashed var(--modal-message-border);
     border-radius: 12px;
-    background: rgba(245, 158, 11, .08);
-    color: #ffe7bf;
+    background: var(--modal-message-bg);
+    color: var(--modal-message-fg);
     font-size: 13.5px;
     line-height: 1.9;
     text-align: center;

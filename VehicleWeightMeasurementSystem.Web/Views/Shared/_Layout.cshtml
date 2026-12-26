@@ -6,15 +6,17 @@
     var username = User.Identity?.Name;
 }
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
+    <partial name="_ThemeInit" />
     <title>@ViewData["Title"] - سامانه توزین خودرو</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/iranian-plate-search.css" asp-append-version="true" />
     @await RenderSectionAsync("Styles", required: false)
+    <script src="~/js/theme.js" asp-append-version="true" defer></script>
 </head>
 <body>
     <nav class="app-nav" aria-label="ناوبری اصلی برنامه">
@@ -33,7 +35,11 @@
                        asp-controller="Reports" asp-action="Index"
                        aria-current="@(isReports ? "page" : null)">گزارش خودروها</a>
                 </div>
-                <div class="app-nav-account">
+            }
+            <div class="app-nav-account">
+                <partial name="_ThemeToggle" />
+                @if (isAuthenticated)
+                {
                     <span class="app-nav-user" title="کاربر وارد شده">
                         <span class="app-nav-user-icon" aria-hidden="true">👤</span>
                         <span class="app-nav-username" dir="auto">@username</span>
@@ -42,8 +48,8 @@
                         @Html.AntiForgeryToken()
                         <button type="submit" class="app-nav-logout">خروج</button>
                     </form>
-                </div>
-            }
+                }
+            </div>
         </div>
     </nav>
 

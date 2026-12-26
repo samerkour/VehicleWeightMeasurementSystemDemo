@@ -1,15 +1,20 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="dark">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="robots" content="noindex, nofollow" />
+    <partial name="_ThemeInit" />
     <title>@ViewData["Title"] - سامانه توزین خودرو</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/auth.css" asp-append-version="true" />
+    <script src="~/js/theme.js" asp-append-version="true" defer></script>
 </head>
 <body class="auth-body">
+    <div class="auth-toolbar">
+        <partial name="_ThemeToggle" />
+    </div>
     @RenderBody()
 
     @await RenderSectionAsync("Scripts", required: false)

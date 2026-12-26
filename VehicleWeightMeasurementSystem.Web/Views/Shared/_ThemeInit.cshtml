@@ -1,0 +1,14 @@
+<script>
+    (function () {
+        var theme = 'dark';
+        try {
+            var savedTheme = window.localStorage.getItem('vwms.theme');
+            if (savedTheme === 'light' || savedTheme === 'dark') {
+                theme = savedTheme;
+            }
+        } catch (e) {
+            theme = 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+    })();
+</script>
