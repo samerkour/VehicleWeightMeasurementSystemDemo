@@ -134,33 +134,102 @@ builder.Services.AddControllersWithViews(options =>
 
 builder.Services.AddSingleton<IPasswordHasher<object>>(_ => new PasswordHasher<object>());
 
+// Read the browser-facing deployment protocol from configuration.
+// true  = users access the application through HTTPS.
+// false = users access the application through HTTP.
+var useHttps = builder.Configuration.GetValue<bool?>("Hosting:UseHttps")
+    ?? throw new InvalidOperationException(
+        "Hosting:UseHttps must be configured in appsettings.json or appsettings.Production.json.");
+
+var cookieSecurePolicy = useHttps
+    ? CookieSecurePolicy.Always
+    : CookieSecurePolicy.None;
+
 builder.Services
-    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme =
+            CookieAuthenticationDefaults.AuthenticationScheme;
+
+        options.DefaultChallengeScheme =
+            CookieAuthenticationDefaults.AuthenticationScheme;
+
+        options.DefaultSignInScheme =
+            CookieAuthenticationDefaults.AuthenticationScheme;
+    })
+    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
     {
         options.Cookie.Name = ".VehicleWeightMeasurementSystem.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.IsEssential = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
-        options.Cookie.SecurePolicy = builder.Environment.IsProduction()
-            ? CookieSecurePolicy.Always
-            : CookieSecurePolicy.SameAsRequest;
+        options.Cookie.SecurePolicy = cookieSecurePolicy;
+        options.Cookie.Path = "/";
+
         options.LoginPath = "/Account/Login";
+        options.LogoutPath = "/Account/Logout";
         options.AccessDeniedPath = "/Account/AccessDenied";
         options.ReturnUrlParameter = "returnUrl";
-        options.ExpireTimeSpan = TimeSpan.FromMinutes(authenticationSettings.CookieExpirationMinutes);
-        options.SlidingExpiration = authenticationSettings.SlidingExpiration;
+
+        options.ExpireTimeSpan =
+            TimeSpan.FromMinutes(authenticationSettings.CookieExpirationMinutes);
+
+        options.SlidingExpiration =
+            authenticationSettings.SlidingExpiration;
+
         options.Events = new CookieAuthenticationEvents
         {
+            OnSigningIn = context =>
+            {
+                context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("Authentication")
+                    .LogInformation(
+                        "Authentication cookie is being issued. Scheme: {Scheme}, RequestScheme: {RequestScheme}",
+                        context.Scheme.Name,
+                        context.HttpContext.Request.Scheme);
+
+                return Task.CompletedTask;
+            },
+
+            OnSignedIn = context =>
+            {
+                context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("Authentication")
+                    .LogInformation(
+                        "Authentication cookie issued successfully. Scheme: {Scheme}",
+                        context.Scheme.Name);
+
+                return Task.CompletedTask;
+            },
+
+            OnValidatePrincipal = context =>
+            {
+                context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("Authentication")
+                    .LogDebug(
+                        "Authentication cookie validated. Authenticated: {Authenticated}",
+                        context.Principal?.Identity?.IsAuthenticated == true);
+
+                return Task.CompletedTask;
+            },
+
             OnRedirectToLogin = context =>
-                HandleAuthenticationRedirect(context, StatusCodes.Status401Unauthorized),
+                HandleAuthenticationRedirect(
+                    context,
+                    StatusCodes.Status401Unauthorized),
+
             OnRedirectToAccessDenied = context =>
-                HandleAuthenticationRedirect(context, StatusCodes.Status403Forbidden)
+                HandleAuthenticationRedirect(
+                    context,
+                    StatusCodes.Status403Forbidden)
         };
     });
 
-// Everything is authenticated by default. Only explicitly marked endpoints
-// (the Login page, AccessDenied, and the Error page) are anonymous.
+// All endpoints require authentication by default.
+// Login, AccessDenied and other public endpoints must explicitly use [AllowAnonymous].
 builder.Services.AddAuthorization(options =>
 {
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
@@ -168,16 +237,16 @@ builder.Services.AddAuthorization(options =>
         .Build();
 });
 
+// Antiforgery cookie must use the same HTTP/HTTPS policy as the authentication cookie.
 builder.Services.AddAntiforgery(options =>
 {
     options.Cookie.Name = ".VehicleWeightMeasurementSystem.Antiforgery";
     options.Cookie.HttpOnly = true;
     options.Cookie.IsEssential = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
-    options.Cookie.SecurePolicy = builder.Environment.IsProduction()
-        ? CookieSecurePolicy.Always
-        : CookieSecurePolicy.SameAsRequest;
+    options.Cookie.SecurePolicy = cookieSecurePolicy;
 });
+
 
 // A fixed window per client IP protects the Login POST endpoint from brute force.
 builder.Services.AddRateLimiter(options =>
@@ -269,7 +338,15 @@ var app = builder.Build();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
-    app.UseHsts();
+
+    if (useHttps)
+    {
+        app.UseHsts();
+    }
+}
+
+if (useHttps)
+{
     app.UseHttpsRedirection();
 }
 

@@ -43,6 +43,7 @@ public sealed class AccountController : Controller
         }
 
         SetNoStoreHeaders();
+
         return View(new LoginViewModel
         {
             ReturnUrl = NormalizeReturnUrl(returnUrl)
@@ -72,7 +73,9 @@ public sealed class AccountController : Controller
         }
 
         var settings = _options.Value;
+
         PasswordVerificationResult passwordResult;
+
         try
         {
             passwordResult = _passwordHasher.VerifyHashedPassword(
@@ -80,11 +83,18 @@ public sealed class AccountController : Controller
                 settings.PasswordHash,
                 model.Password);
         }
-        catch (FormatException)
+        catch (FormatException exception)
         {
-            _logger.LogError("Authentication:PasswordHash is not a valid password hash.");
+            _logger.LogError(
+                exception,
+                "Authentication password hash is invalid.");
+
             model.Password = string.Empty;
-            ModelState.AddModelError(string.Empty, GenericLoginError);
+
+            ModelState.AddModelError(
+                string.Empty,
+                GenericLoginError);
+
             return View(model);
         }
 
@@ -93,20 +103,39 @@ public sealed class AccountController : Controller
             AuthenticationSettings.NormalizeUsername(model.Username),
             StringComparison.Ordinal);
 
-        if (!usernameMatches || passwordResult == PasswordVerificationResult.Failed)
+        if (!usernameMatches ||
+            passwordResult == PasswordVerificationResult.Failed)
         {
             _logger.LogWarning("Login failed.");
+
             model.Password = string.Empty;
-            ModelState.AddModelError(string.Empty, GenericLoginError);
+
+            ModelState.AddModelError(
+                string.Empty,
+                GenericLoginError);
+
             return View(model);
         }
 
+        // Create authenticated user claims.
         var claims = new[]
         {
-            new Claim(ClaimTypes.Name, settings.Username.Trim()),
-            new Claim(ClaimTypes.NameIdentifier, AuthenticationSettings.NormalizeUsername(settings.Username))
-        };
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        new Claim(
+            ClaimTypes.Name,
+            settings.Username.Trim()),
+
+        new Claim(
+            ClaimTypes.NameIdentifier,
+            AuthenticationSettings.NormalizeUsername(settings.Username))
+    };
+
+        var identity = new ClaimsIdentity(
+            claims,
+            CookieAuthenticationDefaults.AuthenticationScheme);
+
+        var principal = new ClaimsPrincipal(identity);
+
+        // Configure authentication ticket.
         var properties = new AuthenticationProperties
         {
             IsPersistent = model.RememberMe,
@@ -115,20 +144,54 @@ public sealed class AccountController : Controller
 
         if (model.RememberMe)
         {
-            properties.ExpiresUtc = DateTimeOffset.UtcNow.AddDays(settings.RememberMeDays);
+            properties.ExpiresUtc =
+                DateTimeOffset.UtcNow.AddDays(settings.RememberMeDays);
         }
 
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            new ClaimsPrincipal(identity),
-            properties);
-
-        _logger.LogInformation("Login succeeded.");
-
-        if (!string.IsNullOrWhiteSpace(model.ReturnUrl) && Url.IsLocalUrl(model.ReturnUrl))
+        try
         {
+            // Issue the authentication cookie using the same scheme
+            // registered in Program.cs.
+            await HttpContext.SignInAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                principal,
+                properties);
+
+            _logger.LogInformation(
+                "Login succeeded for user {Username}. Authentication scheme: {Scheme}. Request scheme: {RequestScheme}.",
+                settings.Username,
+                CookieAuthenticationDefaults.AuthenticationScheme,
+                Request.Scheme);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "Failed to issue authentication cookie for user {Username}.",
+                settings.Username);
+
+            model.Password = string.Empty;
+
+            ModelState.AddModelError(
+                string.Empty,
+                "Unable to complete login. Please try again.");
+
+            return View(model);
+        }
+
+        // Redirect only to a validated local URL.
+        if (!string.IsNullOrWhiteSpace(model.ReturnUrl) &&
+            Url.IsLocalUrl(model.ReturnUrl))
+        {
+            _logger.LogInformation(
+                "Redirecting authenticated user to local URL: {ReturnUrl}",
+                model.ReturnUrl);
+
             return LocalRedirect(model.ReturnUrl);
         }
+
+        _logger.LogInformation(
+            "Redirecting authenticated user to Home/Index.");
 
         return RedirectToAction("Index", "Home");
     }
