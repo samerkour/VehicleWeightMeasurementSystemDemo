@@ -116,12 +116,84 @@ public sealed class VehicleReportExcelExporterTests
         Assert.Equal("0.0", worksheet.Cell(2, 7).Style.NumberFormat.Format);
         Assert.Equal("#,##0", worksheet.Cell(2, 8).Style.NumberFormat.Format);
         Assert.Equal("0", worksheet.Cell(2, 11).Style.NumberFormat.Format);
-        Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", worksheet.Cell(2, 3).GetString());
+        Assert.Equal("\u200F۵۸ ایران ۳۶۲ ص ۴۴", worksheet.Cell(2, 3).GetString());
         Assert.Equal(
             XLAlignmentReadingOrderValues.LeftToRight,
             worksheet.Cell(2, 3).Style.Alignment.ReadingOrder);
-        Assert.Equal("۶۸ ایران ۱۱۴ ع ۹۸", worksheet.Cell(3, 3).GetString());
+        Assert.Equal("\u200F۶۸ ایران ۱۱۴ ع ۹۸", worksheet.Cell(3, 3).GetString());
+        Assert.Equal(XLDataType.Text, worksheet.Cell(2, 3).DataType);
+        Assert.Equal(XLDataType.Text, worksheet.Cell(3, 3).DataType);
+        Assert.Equal("@", worksheet.Cell(2, 3).Style.NumberFormat.Format);
+        Assert.Equal("@", worksheet.Cell(3, 3).Style.NumberFormat.Format);
         Assert.NotNull(workbook.Worksheet("اطلاعات گزارش"));
+    }
+
+    [Fact]
+    public void Build_ExportsExactRawDatabasePlateNumberAsTextWithoutFormattingOrFallback()
+    {
+        var rows = new List<VehicleReportRow>
+        {
+            new() { Id = 1, PlateNumber = "\u200F۵۸ ایران ۱۱۴ ع ۹۸", PlateDisplay = "۵۸ ایران ۹۸ ع ۱۱۴" },
+            new() { Id = 2, PlateNumber = "08 ایران 007 ب 09" },
+            new() { Id = 3, PlateNumber = "۱۲ایران۳۴۵ب۶۷" },
+            new() { Id = 4, PlateNumber = "\u200F۶۸/ايران/١١٤/ع/٩٨" },
+            new() { Id = 5, PlateNumber = "۵۸ ایران ۴۴ ص ۳۶۲" },
+            new() { Id = 6, PlateNumber = "۶۸ ایران ۱۱۴ ع ۹۸" },
+            new() { Id = 7, PlateNumber = "۶۸ ایران" },
+            new() { Id = 8, PlateNumber = string.Empty },
+            new() { Id = 9, PlateNumber = null, PlateDisplay = "۶۸ ایران ۱۱۴ ع ۹۸" },
+            new() { Id = 10, PlateNumber = "68ایران114ع98" },
+            new() { Id = 11, PlateNumber = "009ایران001ب08" }
+        };
+        var expected = new[]
+        {
+            "\u200F۵۸ ایران ۱۱۴ ع ۹۸",
+            "08 ایران 007 ب 09",
+            "۱۲ایران۳۴۵ب۶۷",
+            "\u200F۶۸/ايران/١١٤/ع/٩٨",
+            "۵۸ ایران ۴۴ ص ۳۶۲",
+            "۶۸ ایران ۱۱۴ ع ۹۸",
+            "۶۸ ایران",
+            string.Empty,
+            string.Empty,
+            "68ایران114ع98",
+            "009ایران001ب08"
+        };
+        var parameters = new VehicleReportQueryParameters
+        {
+            Filter = new VehicleReportFilter(),
+            Sort = "timestamp",
+            Descending = true,
+            Page = 1,
+            PageSize = 25
+        };
+
+        var bytes = new VehicleReportExcelExporter().Build(
+            rows,
+            parameters,
+            new DateTime(2026, 12, 26, 12, 0, 0),
+            "Asia/Tehran",
+            CancellationToken.None);
+
+        using var workbook = new XLWorkbook(new MemoryStream(bytes));
+        var worksheet = workbook.Worksheet("گزارش خودروها");
+        Assert.Equal("پلاک خودرو", worksheet.Cell(1, 3).GetString());
+
+        for (var index = 0; index < expected.Length; index++)
+        {
+            var cell = worksheet.Cell(index + 2, 3);
+            Assert.Equal(rows[index].PlateNumber ?? string.Empty, expected[index]);
+            Assert.Equal(expected[index], cell.GetString());
+            Assert.Equal("@", cell.Style.NumberFormat.Format);
+            if (expected[index].Length > 0)
+            {
+                Assert.Equal(XLDataType.Text, cell.DataType);
+            }
+            else
+            {
+                Assert.True(cell.IsEmpty());
+            }
+        }
     }
 
     [Fact]
@@ -225,7 +297,9 @@ public sealed class VehicleReportExcelExporterTests
             var excelRow = index + 2;
             Assert.Equal(row.Speed!.Value, worksheet.Cell(excelRow, 5).GetDouble(), 3);
             Assert.Equal(row.SpeedLimit!.Value, worksheet.Cell(excelRow, 6).GetDouble(), 3);
-            Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", worksheet.Cell(excelRow, 3).GetString());
+            Assert.Equal(row.PlateNumber, worksheet.Cell(excelRow, 3).GetString());
+            Assert.Equal(XLDataType.Text, worksheet.Cell(excelRow, 3).DataType);
+            Assert.Equal("@", worksheet.Cell(excelRow, 3).Style.NumberFormat.Format);
             Assert.Equal(XLDataType.Number, worksheet.Cell(excelRow, 6).DataType);
             Assert.Equal("0", worksheet.Cell(excelRow, 6).Style.NumberFormat.Format);
         }

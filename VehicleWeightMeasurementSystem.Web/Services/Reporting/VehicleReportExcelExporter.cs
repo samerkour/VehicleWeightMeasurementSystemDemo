@@ -91,8 +91,12 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
             ws.Cell(rowNumber, 1).Value = rowNumber - 1;
             ws.Cell(rowNumber, 2).Value = row.TimestampJalali;
             var plateCell = ws.Cell(rowNumber, 3);
-            plateCell.Value = row.PlateDisplay;
+            plateCell.Style.NumberFormat.Format = "@";
             plateCell.Style.Alignment.ReadingOrder = XLAlignmentReadingOrderValues.LeftToRight;
+            if (!string.IsNullOrEmpty(row.PlateNumber))
+            {
+                plateCell.Value = row.PlateNumber;
+            }
             ws.Cell(rowNumber, 4).Value = row.LineName ?? string.Empty;
 
             SetNullableNumber(ws.Cell(rowNumber, 5), row.Speed);
