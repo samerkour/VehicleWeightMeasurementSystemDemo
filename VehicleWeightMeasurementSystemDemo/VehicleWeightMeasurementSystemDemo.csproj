@@ -33,11 +33,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="C:\Users\mehbad\Downloads\ModernPersianDateTimePicker\src\ModernPersianDateTimePicker\ModernPersianDateTimePicker.csproj" />
+    <InternalsVisibleTo Include="VehicleWeightMeasurementSystemDemo.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="VehicleWeightMeasurementSystemDemo.Tests" />
+    <ProjectReference Include="..\ModernPersianDateTimePicker\ModernPersianDateTimePicker.csproj" />
   </ItemGroup>
 
 </Project>
