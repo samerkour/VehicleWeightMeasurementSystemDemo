@@ -32,6 +32,7 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
         "پلاک خودرو",
         "خط عبوری",
         "سرعت (km/h)",
+        "سرعت مجاز",
         "سرعت میانگین (km/h)",
         "وزن ناخالص (kg)",
         "وزن مجاز (kg)",
@@ -44,7 +45,7 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
 
     private static readonly double[] ColumnWidths =
     {
-        8, 22, 24, 18, 13, 17, 16, 15, 14, 12, 12, 18, 16
+        8, 22, 24, 18, 13, 13, 17, 16, 15, 14, 12, 12, 18, 16
     };
 
     public byte[] Build(
@@ -89,18 +90,21 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
 
             ws.Cell(rowNumber, 1).Value = rowNumber - 1;
             ws.Cell(rowNumber, 2).Value = row.TimestampJalali;
-            ws.Cell(rowNumber, 3).Value = row.PlateDisplay;
+            var plateCell = ws.Cell(rowNumber, 3);
+            plateCell.Value = row.PlateDisplay;
+            plateCell.Style.Alignment.ReadingOrder = XLAlignmentReadingOrderValues.LeftToRight;
             ws.Cell(rowNumber, 4).Value = row.LineName ?? string.Empty;
 
             SetNullableNumber(ws.Cell(rowNumber, 5), row.Speed);
-            SetNullableNumber(ws.Cell(rowNumber, 6), row.AverageSpeed);
-            SetNullableNumber(ws.Cell(rowNumber, 7), row.GrossWeight);
-            SetNullableNumber(ws.Cell(rowNumber, 8), row.AllowedWeight);
-            ws.Cell(rowNumber, 9).Value = row.OverWeight;
-            SetNullableNumber(ws.Cell(rowNumber, 10), row.AxleCount);
-            SetNullableNumber(ws.Cell(rowNumber, 11), row.VehicleClass);
-            ws.Cell(rowNumber, 12).Value = row.CrimeCodes ?? string.Empty;
-            ws.Cell(rowNumber, 13).Value = ViolationLabel(row.ViolationStatus);
+            SetNullableNumber(ws.Cell(rowNumber, 6), row.SpeedLimit);
+            SetNullableNumber(ws.Cell(rowNumber, 7), row.AverageSpeed);
+            SetNullableNumber(ws.Cell(rowNumber, 8), row.GrossWeight);
+            SetNullableNumber(ws.Cell(rowNumber, 9), row.AllowedWeight);
+            ws.Cell(rowNumber, 10).Value = row.OverWeight;
+            SetNullableNumber(ws.Cell(rowNumber, 11), row.AxleCount);
+            SetNullableNumber(ws.Cell(rowNumber, 12), row.VehicleClass);
+            ws.Cell(rowNumber, 13).Value = row.CrimeCodes ?? string.Empty;
+            ws.Cell(rowNumber, 14).Value = ViolationLabel(row.ViolationStatus);
             rowNumber++;
         }
 
@@ -128,16 +132,18 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
         ws.Column(1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Column(2).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Column(3).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
-        ws.Column(10).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Column(11).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Column(12).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
         ws.Column(13).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        ws.Column(14).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
 
         if (lastRow >= 2)
         {
-            ws.Range(2, 5, lastRow, 6).Style.NumberFormat.Format = "0.0";
-            ws.Range(2, 7, lastRow, 9).Style.NumberFormat.Format = "#,##0";
-            ws.Range(2, 10, lastRow, 11).Style.NumberFormat.Format = "0";
+            ws.Range(2, 5, lastRow, 5).Style.NumberFormat.Format = "0.0";
+            ws.Range(2, 6, lastRow, 6).Style.NumberFormat.Format = "0";
+            ws.Range(2, 7, lastRow, 7).Style.NumberFormat.Format = "0.0";
+            ws.Range(2, 8, lastRow, 10).Style.NumberFormat.Format = "#,##0";
+            ws.Range(2, 11, lastRow, 12).Style.NumberFormat.Format = "0";
             ws.Range(2, 1, lastRow, 1).Style.NumberFormat.Format = "0";
         }
 
@@ -145,7 +151,7 @@ public sealed class VehicleReportExcelExporter : IVehicleReportExcelExporter
         {
             for (var index = 0; index < rows.Count; index++)
             {
-                ApplyStatusColor(ws.Cell(index + 2, 13), rows[index].ViolationStatus);
+                ApplyStatusColor(ws.Cell(index + 2, 14), rows[index].ViolationStatus);
             }
         }
     }

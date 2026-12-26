@@ -161,4 +161,47 @@ public sealed class PersianPlateHelperTests
         Assert.False(PersianPlateHelper.MatchesPlateSections("", null, "ع", null, null));
         Assert.True(PersianPlateHelper.MatchesPlateSections("", null, " ", null, null));
     }
+
+    [Theory]
+    [InlineData("\u200F۵۸ ایران ۳۶۲ ص ۴۴")]
+    [InlineData("۵۸ ایران ۳۶۲ ص ۴۴")]
+    [InlineData("58 ایران 362 ص 44")]
+    [InlineData("58 IRAN 362 ص 44")]
+    [InlineData("\u200F۵۸/ايران/٣٦٢/ص/٤٤")]
+    [InlineData("۵۸ایران۳۶۲ص۴۴")]
+    [InlineData("۵۸ ۳۶۲ ص ۴۴")]
+    [InlineData("۵۸ ایران ۴۴ ص ۳۶۲")]
+    [InlineData("۵۸ ایران ۳۶۲ ۴۴ ص")]
+    public void NormalizeDisplay_UsesCanonicalSectionOrderPersianDigitsAndSingleSpaces(string input)
+    {
+        var display = PersianPlateHelper.NormalizeDisplay(input);
+
+        Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", display);
+        Assert.DoesNotContain("  ", display);
+        Assert.NotEqual("۵۸ ایران ۴۴ ص ۳۶۲", display);
+        Assert.Equal(
+            new[] { "۵۸", "ایران", "۳۶۲", "ص", "۴۴" },
+            display.Split(' '));
+    }
+
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("   ", "")]
+    [InlineData("\u200F", "")]
+    [InlineData("۵۸ ایران", "۵۸ ایران")]
+    [InlineData("۵۸ ایران ۳۶۲", "۵۸ ایران ۳۶۲")]
+    [InlineData("۵۸ ایران ۳۶۲ ص", "۵۸ ایران ۳۶۲ ص")]
+    [InlineData("۵۸ ایران ص ۴۴", "۵۸ ایران ص ۴۴")]
+    [InlineData("۵۸", "۵۸")]
+    [InlineData("۱۲۳", "۱۲۳")]
+    public void NormalizeDisplay_HandlesNullAndIncompletePlatesWithoutExtraSpaces(string? input, string expected)
+    {
+        var display = PersianPlateHelper.NormalizeDisplay(input);
+
+        Assert.Equal(expected, display);
+        Assert.DoesNotContain("  ", display);
+        Assert.DoesNotContain("—", display);
+        Assert.DoesNotContain("null", display, StringComparison.OrdinalIgnoreCase);
+    }
 }

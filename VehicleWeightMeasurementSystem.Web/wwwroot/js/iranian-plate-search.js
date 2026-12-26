@@ -67,7 +67,194 @@
         return cleaned.replace(/iran/g, IRAN_LABEL);
     }
 
-    // Display form: Persian digits, unified letters and single spaces.
+    function isAsciiDigitCharacter(character) {
+        return character >= '0' && character <= '9';
+    }
+
+    function isLetterCharacter(character) {
+        return /\p{L}/u.test(character);
+    }
+
+    function isAllAsciiDigits(value) {
+        for (let i = 0; i < value.length; i++) {
+            if (!isAsciiDigitCharacter(value.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function compactLettersAndDigits(value) {
+        let result = '';
+        for (const character of value) {
+            if (/[\p{L}\p{N}]/u.test(character)) {
+                result += character;
+            }
+        }
+        return result;
+    }
+
+    function splitTail(tail) {
+        const result = { part2: '', letter: '', part3: '' };
+        if (!tail) {
+            return result;
+        }
+
+        let index = 0;
+        while (index < tail.length && isAsciiDigitCharacter(tail.charAt(index))) {
+            index++;
+        }
+        const leading = tail.slice(0, index);
+
+        const letterStart = index;
+        while (index < tail.length && isLetterCharacter(tail.charAt(index))) {
+            index++;
+        }
+        const letter = tail.slice(letterStart, index);
+
+        const trailingStart = index;
+        while (index < tail.length && isAsciiDigitCharacter(tail.charAt(index))) {
+            index++;
+        }
+        const trailing = tail.slice(trailingStart, index);
+
+        if (index !== tail.length || letter.length > 1) {
+            return null;
+        }
+
+        if (leading.length === 2 && letter.length === 1 && trailing.length === 3) {
+            result.part2 = trailing;
+            result.letter = letter;
+            result.part3 = leading;
+            return result;
+        }
+
+        if (leading.length === 5 && trailing.length === 0 && letter.length === 1) {
+            result.part2 = leading.slice(0, 3);
+            result.letter = letter;
+            result.part3 = leading.slice(3);
+            return result;
+        }
+
+        if (leading.length <= 3 && trailing.length <= 2) {
+            result.part2 = leading;
+            result.letter = letter;
+            result.part3 = trailing;
+            return result;
+        }
+
+        if (leading.length === 5 && letter.length === 0 && trailing.length === 0) {
+            result.part2 = leading.slice(0, 3);
+            result.part3 = leading.slice(3);
+            return result;
+        }
+
+        if (leading.length > 3 && letter.length === 0 && trailing.length === 0) {
+            const part3 = leading.slice(3);
+            if (part3.length > 2) {
+                return null;
+            }
+            result.part2 = leading.slice(0, 3);
+            result.part3 = part3;
+            return result;
+        }
+
+        return null;
+    }
+
+    function splitCompactPlate(compact) {
+        let index = 0;
+        while (index < compact.length && isAsciiDigitCharacter(compact.charAt(index))) {
+            index++;
+        }
+        const leading = compact.slice(0, index);
+
+        const letterStart = index;
+        while (index < compact.length && isLetterCharacter(compact.charAt(index))) {
+            index++;
+        }
+        const letter = compact.slice(letterStart, index);
+
+        const trailingStart = index;
+        while (index < compact.length && isAsciiDigitCharacter(compact.charAt(index))) {
+            index++;
+        }
+        const trailing = compact.slice(trailingStart, index);
+
+        if (index !== compact.length || letter.length !== 1 || leading.length === 0) {
+            return null;
+        }
+
+        if (leading.length === 5 && (trailing.length === 0 || trailing.length === 2)) {
+            return {
+                part1: leading.slice(0, 2),
+                part2: leading.slice(2),
+                letter: letter,
+                part3: trailing
+            };
+        }
+
+        if (leading.length === 2 && (trailing.length === 0 || trailing.length === 2)) {
+            return { part1: leading, part2: '', letter: letter, part3: trailing };
+        }
+
+        if (leading.length === 3 && (trailing.length === 0 || trailing.length === 2)) {
+            return { part1: '', part2: leading, letter: letter, part3: trailing };
+        }
+
+        return null;
+    }
+
+    function composeDisplay(part1, part2, letter, part3, includeIran) {
+        const parts = [];
+        if (part1) {
+            parts.push(toPersianDigits(part1));
+        }
+        if (includeIran && (part1 || part2 || letter || part3)) {
+            parts.push(IRAN_LABEL);
+        }
+        if (part2) {
+            parts.push(toPersianDigits(part2));
+        }
+        if (letter) {
+            parts.push(unifyLetters(letter));
+        }
+        if (part3) {
+            parts.push(toPersianDigits(part3));
+        }
+        return parts.join(' ');
+    }
+
+    // Canonical display order: Part1 + ایران + Part2 + Letter + Part3.
+    // This is display-only and never affects raw values used for search.
+    function formatLogicalDisplay(asciiValue) {
+        const iranIndex = asciiValue.indexOf(IRAN_LABEL);
+        if (iranIndex !== -1) {
+            const part1 = compactLettersAndDigits(asciiValue.slice(0, iranIndex));
+            if (!isAllAsciiDigits(part1)) {
+                return '';
+            }
+            const tail = compactLettersAndDigits(asciiValue.slice(iranIndex + IRAN_LABEL.length));
+            const split = splitTail(tail);
+            if (!split) {
+                return '';
+            }
+            return composeDisplay(part1, split.part2, split.letter, split.part3, true);
+        }
+
+        const compact = compactLettersAndDigits(asciiValue);
+        if (!compact) {
+            return '';
+        }
+        const split = splitCompactPlate(compact);
+        if (!split) {
+            return '';
+        }
+        return composeDisplay(split.part1, split.part2, split.letter, split.part3, true);
+    }
+
+    // Display form: Persian digits, unified letters, single spaces and the
+    // canonical Part1 + ایران + Part2 + Letter + Part3 order.
     function normalizeDisplay(value) {
         if (value == null || !String(value).trim()) {
             return '';
@@ -76,7 +263,13 @@
         let cleaned = stripInvisible(value);
         cleaned = toPersianDigits(cleaned);
         cleaned = unifyLetters(cleaned);
-        return cleaned.replace(/\s+/g, ' ').trim();
+        cleaned = cleaned.replace(/iran/gi, IRAN_LABEL);
+        cleaned = cleaned.replace(/\s+/g, ' ').trim();
+        if (!cleaned) {
+            return '';
+        }
+
+        return formatLogicalDisplay(normalizeDigitsToAscii(cleaned)) || cleaned;
     }
 
     // Stored plate comparison form: keep only meaningful letters/digits.

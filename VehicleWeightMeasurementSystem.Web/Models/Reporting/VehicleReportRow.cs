@@ -23,6 +23,9 @@ public sealed class VehicleReportRow
 
     public double? Speed { get; set; }
 
+    /// <summary>Authoritative permitted speed from dbo.Vehicles.MaxAllowedSpeedForClass.</summary>
+    public int? SpeedLimit { get; set; }
+
     public double? AverageSpeed { get; set; }
 
     public double? GrossWeight { get; set; }

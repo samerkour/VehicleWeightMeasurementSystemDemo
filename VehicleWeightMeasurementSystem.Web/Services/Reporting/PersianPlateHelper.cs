@@ -41,7 +41,12 @@ public static class PersianPlateHelper
 
     internal static IReadOnlyList<(char From, char To)> CharacterNormalizations => LetterNormalizations;
 
-    /// <summary>Display form: Persian digits, unified letters, single spaces.</summary>
+    /// <summary>
+    /// Display form: Persian digits, unified letters, single spaces and the
+    /// canonical logical order Part1 + ایران + Part2 + Letter + Part3. This is
+    /// intentionally separate from search normalization and never changes the
+    /// stored/raw plate value.
+    /// </summary>
     public static string NormalizeDisplay(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -52,8 +57,247 @@ public static class PersianPlateHelper
         var cleaned = InvisiblePattern.Replace(value, string.Empty);
         cleaned = ConvertDigitsToPersian(cleaned);
         cleaned = UnifyLetters(cleaned);
-        return WhitespacePattern.Replace(cleaned, " ").Trim();
+        cleaned = cleaned.Replace("IRAN", IranLabel, StringComparison.OrdinalIgnoreCase);
+        cleaned = WhitespacePattern.Replace(cleaned, " ").Trim();
+        if (cleaned.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var asciiDigits = NormalizeDigitsToAscii(cleaned);
+        return TryFormatLogicalDisplay(asciiDigits, out var formatted) ? formatted : cleaned;
     }
+
+    private static bool TryFormatLogicalDisplay(string value, out string formatted)
+    {
+        formatted = string.Empty;
+        var iranIndex = value.IndexOf(IranLabel, StringComparison.Ordinal);
+        if (iranIndex >= 0)
+        {
+            var part1 = CompactLettersAndDigits(value[..iranIndex]);
+            var tail = CompactLettersAndDigits(value[(iranIndex + IranLabel.Length)..]);
+            if (!part1.All(IsAsciiDigitChar) ||
+                !TrySplitTail(tail, out var part2, out var letter, out var part3))
+            {
+                return false;
+            }
+
+            formatted = ComposeDisplay(part1, part2, letter, part3, includeIran: true);
+            return formatted.Length > 0;
+        }
+
+        // Tolerate values without the country label or with compact sections:
+        // digits(part1+part2) + letter + digits(part3). The country label is
+        // re-inserted between Part1 and Part2 for display only.
+        var compact = CompactLettersAndDigits(value);
+        if (compact.Length == 0 ||
+            !TrySplitCompactPlate(compact, out var compactPart1, out var compactPart2, out var compactLetter, out var compactPart3))
+        {
+            return false;
+        }
+
+        formatted = ComposeDisplay(compactPart1, compactPart2, compactLetter, compactPart3, includeIran: true);
+        return formatted.Length > 0;
+    }
+
+    private static bool TrySplitTail(
+        string tail,
+        out string part2,
+        out string letter,
+        out string part3)
+    {
+        part2 = string.Empty;
+        letter = string.Empty;
+        part3 = string.Empty;
+        if (tail.Length == 0)
+        {
+            return true;
+        }
+
+        var index = 0;
+        while (index < tail.Length && IsAsciiDigitChar(tail[index]))
+        {
+            index++;
+        }
+
+        var leading = tail[..index];
+        var letterStart = index;
+        while (index < tail.Length && char.IsLetter(tail[index]))
+        {
+            index++;
+        }
+
+        letter = tail[letterStart..index];
+        var trailingStart = index;
+        while (index < tail.Length && IsAsciiDigitChar(tail[index]))
+        {
+            index++;
+        }
+
+        var trailing = tail[trailingStart..index];
+        if (index != tail.Length || letter.Length > 1)
+        {
+            return false;
+        }
+
+        if (leading.Length == 2 && letter.Length == 1 && trailing.Length == 3)
+        {
+            // Legacy/swapped section order: the three-digit Part2 belongs
+            // before Iran's following letter and the two-digit Part3 after it.
+            part2 = trailing;
+            part3 = leading;
+            return true;
+        }
+
+        if (leading.Length == 5 && trailing.Length == 0 && letter.Length == 1)
+        {
+            part2 = leading[..3];
+            part3 = leading[3..];
+            return true;
+        }
+
+        if (leading.Length <= 3 && trailing.Length <= 2)
+        {
+            part2 = leading;
+            part3 = trailing;
+            return true;
+        }
+
+        if (leading.Length == 5 && letter.Length == 0 && trailing.Length == 0)
+        {
+            part2 = leading[..3];
+            part3 = leading[3..];
+            return true;
+        }
+
+        if (leading.Length > 3 && letter.Length == 0 && trailing.Length == 0)
+        {
+            part2 = leading[..3];
+            part3 = leading[3..];
+            return part3.Length <= 2;
+        }
+
+        return false;
+    }
+
+    private static bool TrySplitCompactPlate(
+        string compact,
+        out string part1,
+        out string part2,
+        out string letter,
+        out string part3)
+    {
+        part1 = string.Empty;
+        part2 = string.Empty;
+        letter = string.Empty;
+        part3 = string.Empty;
+
+        var index = 0;
+        while (index < compact.Length && IsAsciiDigitChar(compact[index]))
+        {
+            index++;
+        }
+
+        var leading = compact[..index];
+        var letterStart = index;
+        while (index < compact.Length && char.IsLetter(compact[index]))
+        {
+            index++;
+        }
+
+        letter = compact[letterStart..index];
+        var trailingStart = index;
+        while (index < compact.Length && IsAsciiDigitChar(compact[index]))
+        {
+            index++;
+        }
+
+        var trailing = compact[trailingStart..index];
+        if (index != compact.Length ||
+            letter.Length != 1 ||
+            leading.Length == 0)
+        {
+            return false;
+        }
+
+        if (leading.Length == 5)
+        {
+            part1 = leading[..2];
+            part2 = leading[2..];
+            part3 = trailing;
+            return trailing.Length == 0 || trailing.Length == 2;
+        }
+
+        if (leading.Length == 2)
+        {
+            part1 = leading;
+            part3 = trailing;
+            return trailing.Length == 0 || trailing.Length == 2;
+        }
+
+        if (leading.Length == 3)
+        {
+            part2 = leading;
+            part3 = trailing;
+            return trailing.Length == 0 || trailing.Length == 2;
+        }
+
+        return false;
+    }
+
+    private static string ComposeDisplay(
+        string part1,
+        string part2,
+        string letter,
+        string part3,
+        bool includeIran)
+    {
+        var parts = new List<string>(5);
+        if (part1.Length > 0)
+        {
+            parts.Add(ConvertDigitsToPersian(part1));
+        }
+
+        if (includeIran &&
+            (part1.Length > 0 || part2.Length > 0 || letter.Length > 0 || part3.Length > 0))
+        {
+            parts.Add(IranLabel);
+        }
+
+        if (part2.Length > 0)
+        {
+            parts.Add(ConvertDigitsToPersian(part2));
+        }
+
+        if (letter.Length > 0)
+        {
+            parts.Add(UnifyLetters(letter));
+        }
+
+        if (part3.Length > 0)
+        {
+            parts.Add(ConvertDigitsToPersian(part3));
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static string CompactLettersAndDigits(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var character in value)
+        {
+            if (char.IsLetterOrDigit(character))
+            {
+                builder.Append(character);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsAsciiDigitChar(char character) =>
+        character is >= '0' and <= '9';
 
     /// <summary>
     /// Search form: ASCII digits, unified letters, lowercase and Latin "iran"

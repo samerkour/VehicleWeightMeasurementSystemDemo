@@ -217,6 +217,147 @@ public sealed class VehicleReportQueryTests
     }
 
     [Fact]
+    public async Task SearchAsync_DisplaysCanonicalPlateOrderAndProjectsSpeedLimitSeparatelyFromActualSpeed()
+    {
+        using var database = new SqliteTestDatabase();
+        const string storedPlate = "\u200F۵۸ ایران ۳۶۲ ص ۴۴";
+        database.SeedVehicles(new VehicleRecord
+        {
+            Id = 20,
+            Timestamp = new DateTime(2026, 1, 2, 9, 30, 0),
+            PlateNumber = storedPlate,
+            Speed = 87,
+            AverageSpeed = 79,
+            MaxAllowedSpeedForClass = 110,
+            TotalWeight = 12000,
+            MaxAllowedWeightForClass = 10000,
+            TotalOverWeight = 2000,
+            CrimeCodes = "2056"
+        });
+
+        var page = await database.Query.SearchAsync(
+            ParseSections("۵۸", "ص", "۳۶۲", "۴۴"),
+            CancellationToken.None);
+
+        var row = Assert.Single(page.Items);
+        Assert.Equal(20, row.Id);
+        Assert.Equal(storedPlate, row.PlateNumber);
+        Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", row.PlateDisplay);
+        Assert.Equal(87, row.Speed);
+        Assert.Equal(110, row.SpeedLimit);
+        Assert.Equal(79, row.AverageSpeed);
+        Assert.NotEqual(row.Speed, row.SpeedLimit);
+    }
+
+    [Fact]
+    public async Task GetExportRowsAsync_ReturnsAllFilteredRowsAcrossPagesWithSpeedLimits()
+    {
+        using var database = new SqliteTestDatabase();
+        var start = new DateTime(2026, 2, 1, 10, 0, 0);
+        var expected = new List<(int Id, double Speed, int SpeedLimit)>();
+        var matchingVehicles = new List<VehicleRecord>();
+        for (var index = 1; index <= 30; index++)
+        {
+            var speed = 50 + index;
+            var speedLimit = index % 2 == 0 ? 100 : 80;
+            expected.Add((100 + index, speed, speedLimit));
+            matchingVehicles.Add(new VehicleRecord
+            {
+                Id = 100 + index,
+                Timestamp = start.AddMinutes(index),
+                PlateNumber = "\u200F۵۸ ایران ۳۶۲ ص ۴۴",
+                LineId = 1,
+                Speed = speed,
+                AverageSpeed = speed - 5,
+                MaxAllowedSpeedForClass = speedLimit,
+                TotalWeight = 1000,
+                MaxAllowedWeightForClass = 1000,
+                TotalOverWeight = 0
+            });
+        }
+
+        // Rows excluded by line/date so the export must contain only matches.
+        matchingVehicles.Add(new VehicleRecord
+        {
+            Id = 500,
+            Timestamp = start.AddMinutes(5),
+            PlateNumber = "\u200F۵۸ ایران ۳۶۲ ص ۴۴",
+            LineId = 2,
+            Speed = 200,
+            MaxAllowedSpeedForClass = 150,
+            TotalWeight = 1000,
+            MaxAllowedWeightForClass = 1000,
+            TotalOverWeight = 0
+        });
+        matchingVehicles.Add(new VehicleRecord
+        {
+            Id = 501,
+            Timestamp = start.AddDays(-1),
+            PlateNumber = "\u200F۵۸ ایران ۳۶۲ ص ۴۴",
+            LineId = 1,
+            Speed = 200,
+            MaxAllowedSpeedForClass = 150,
+            TotalWeight = 1000,
+            MaxAllowedWeightForClass = 1000,
+            TotalOverWeight = 0
+        });
+        database.SeedVehicles(matchingVehicles.ToArray());
+
+        var parameters = new VehicleReportQueryParameters
+        {
+            Filter = new VehicleReportFilter
+            {
+                FromInclusive = start,
+                ToExclusive = start.AddDays(1),
+                LineId = 1,
+                Part1 = "58",
+                Letter = "ص",
+                Part2 = "362",
+                Part3 = "44"
+            },
+            Sort = "speed",
+            Descending = true,
+            Page = 1,
+            PageSize = 25
+        };
+
+        var firstPage = await database.Query.SearchAsync(parameters, CancellationToken.None);
+        Assert.Equal(30, firstPage.TotalCount);
+        Assert.Equal(25, firstPage.Items.Count);
+        Assert.Equal(2, firstPage.TotalPages);
+        Assert.Equal(80, firstPage.Items[0].Speed);
+        Assert.Equal(100, firstPage.Items[0].SpeedLimit);
+
+        var secondPage = await database.Query.SearchAsync(
+            new VehicleReportQueryParameters
+            {
+                Filter = parameters.Filter,
+                Sort = parameters.Sort,
+                Descending = parameters.Descending,
+                Page = 2,
+                PageSize = 25
+            },
+            CancellationToken.None);
+        Assert.Equal(5, secondPage.Items.Count);
+        Assert.Equal(30, firstPage.Items.Concat(secondPage.Items).Count());
+
+        var exportRows = await database.Query.GetExportRowsAsync(parameters, CancellationToken.None);
+        Assert.Equal(30, exportRows.Count);
+        Assert.Equal(
+            expected.OrderByDescending(item => item.Speed).Select(item => item.Id).ToArray(),
+            exportRows.Select(row => row.Id).ToArray());
+
+        var expectedById = expected.ToDictionary(item => item.Id);
+        foreach (var row in exportRows)
+        {
+            Assert.True(expectedById.TryGetValue(row.Id, out var expectedRow));
+            Assert.Equal(expectedRow.Speed, row.Speed);
+            Assert.Equal(expectedRow.SpeedLimit, row.SpeedLimit);
+            Assert.Equal("۵۸ ایران ۳۶۲ ص ۴۴", row.PlateDisplay);
+        }
+    }
+
+    [Fact]
     public void RequestParser_NormalizesFourPlateSectionsAndIgnoresWhitespace()
     {
         var parser = new VehicleReportRequestParser(Options.Create(new ReportingOptions()));
@@ -356,6 +497,13 @@ public sealed class VehicleReportQueryTests
         }
 
         public VehicleReportQuery Query { get; }
+
+        public void SeedVehicles(params VehicleRecord[] vehicles)
+        {
+            using var context = CreateDbContext();
+            context.Vehicles.AddRange(vehicles);
+            context.SaveChanges();
+        }
 
         public MonitoringDbContext CreateDbContext() => new(_options);
 
