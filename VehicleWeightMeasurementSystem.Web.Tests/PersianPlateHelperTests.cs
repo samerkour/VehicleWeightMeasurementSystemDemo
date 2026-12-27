@@ -108,21 +108,22 @@ public sealed class PersianPlateHelperTests
     }
 
     [Theory]
-    [InlineData("۶۸", null, null, null)]
-    [InlineData("6", null, null, null)]
+    [InlineData("۹۸", null, null, null)]
+    [InlineData("9", null, null, null)]
     [InlineData("8", null, null, null)]
-    [InlineData("٦٨", null, null, null)]
+    [InlineData("٩٨", null, null, null)]
     [InlineData(null, "ع", null, null)]
     [InlineData(null, null, "۱۱۴", null)]
     [InlineData(null, null, "11", null)]
     [InlineData(null, null, "4", null)]
     [InlineData(null, null, "١-١٤", null)]
-    [InlineData(null, null, null, "۹۸")]
-    [InlineData(null, null, null, "9")]
-    [InlineData(null, null, null, "٩/٨")]
-    [InlineData("۶۸", "ع", "۱۱۴", "۹۸")]
-    [InlineData("۶۸", null, "۱۱۴", null)]
-    [InlineData(null, "ع", null, "۹۸")]
+    [InlineData(null, null, null, "۶۸")]
+    [InlineData(null, null, null, "6")]
+    [InlineData(null, null, null, "8")]
+    [InlineData(null, null, null, "٦/٨")]
+    [InlineData("۹۸", "ع", "۱۱۴", "۶۸")]
+    [InlineData("۹۸", null, "۱۱۴", null)]
+    [InlineData(null, "ع", null, "۶۸")]
     [InlineData("  ", "   ", "\t", "\n")]
     public void MatchesPlateSections_MatchesPopulatedSectionsIndependently(
         string? part1,
@@ -138,11 +139,13 @@ public sealed class PersianPlateHelperTests
     [InlineData("۱۹۸", null, null, null)]
     [InlineData(null, null, "۶۸", null)]
     [InlineData(null, null, null, "۱۱۴")]
-    [InlineData("۶۸", null, "۳۴۵", null)]
+    [InlineData("۶۸", null, null, null)]
+    [InlineData(null, null, null, "۹۸")]
+    [InlineData("۹۸", null, "۳۴۵", null)]
     [InlineData("۱۲", null, "۱۱۴", null)]
-    [InlineData("۶۸", "ب", null, null)]
-    [InlineData("۶۸", "ع", "۱۱۴", "۶۷")]
-    [InlineData("۶۸", null, null, "۹۹")]
+    [InlineData("۹۸", "ب", null, null)]
+    [InlineData("۹۸", "ع", "۱۱۴", "۶۷")]
+    [InlineData("۹۸", null, null, "۹۹")]
     public void MatchesPlateSections_RejectsValuesFromOtherSectionsOrMismatches(
         string? part1,
         string? letter,
@@ -150,6 +153,16 @@ public sealed class PersianPlateHelperTests
         string? part3)
     {
         Assert.False(PersianPlateHelper.MatchesPlateSections(StoredPlate, part1, letter, part2, part3));
+    }
+
+    [Fact]
+    public void MatchesPlateSections_SwapsFirstAndLastNumericSearchSections()
+    {
+        Assert.True(PersianPlateHelper.MatchesPlateSections(StoredPlate, "۹۸", "ع", "۱۱۴", "۶۸"));
+        Assert.True(PersianPlateHelper.MatchesPlateSections(StoredPlate, "98", "ع", "114", "68"));
+        Assert.False(PersianPlateHelper.MatchesPlateSections(StoredPlate, "۶۸", "ع", "۱۱۴", "۹۸"));
+        Assert.False(PersianPlateHelper.MatchesPlateSections(StoredPlate, "۶۸", null, null, null));
+        Assert.False(PersianPlateHelper.MatchesPlateSections(StoredPlate, null, null, null, "۹۸"));
     }
 
     [Fact]

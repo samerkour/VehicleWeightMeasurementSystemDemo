@@ -111,10 +111,10 @@ public sealed class VehicleDashboardQueryTests
         var plateFiltered = await query.GetCurrentDayPageAsync(
             new VehicleDashboardQueryRequest
             {
-                Part1 = "۶۸",
+                Part1 = "۹۸",
                 Letter = "ع",
                 Part2 = "۱۱۴",
-                Part3 = "۹۸",
+                Part3 = "۶۸",
                 Page = 1,
                 PageSize = 25
             },
@@ -129,10 +129,10 @@ public sealed class VehicleDashboardQueryTests
         var speedAndPlate = await query.GetCurrentDayPageAsync(
             new VehicleDashboardQueryRequest
             {
-                Part1 = "68",
+                Part1 = "98",
                 Letter = "ع",
                 Part2 = "114",
-                Part3 = "98",
+                Part3 = "68",
                 ViolationStatus = "speed",
                 Page = 1,
                 PageSize = 25
@@ -145,10 +145,80 @@ public sealed class VehicleDashboardQueryTests
         Assert.Equal(2, speedAndPlate.DaySpeedViolationCount);
         Assert.Equal(2, speedAndPlate.DayWeightViolationCount);
 
+        var oldOrder = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest
+            {
+                Part1 = "۶۸",
+                Letter = "ع",
+                Part2 = "۱۱۴",
+                Part3 = "۹۸",
+                Page = 1,
+                PageSize = 25
+            },
+            CancellationToken.None);
+
+        Assert.Empty(oldOrder.Items);
+        Assert.Equal(0, oldOrder.TotalCount);
+
         await Assert.ThrowsAsync<VehicleDashboardValidationException>(() =>
             query.GetCurrentDayPageAsync(
                 new VehicleDashboardQueryRequest { ViolationStatus = "not-a-filter" },
                 CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GetCurrentDayPageAsync_SwapsFirstAndLastSectionsForIndividualPartialAndEmptySearches()
+    {
+        var clock = CreateClock();
+        var today = clock.LocalNow.Date;
+
+        using var database = new MonitoringTestDatabase();
+        database.SeedVehicles(
+            CreateVehicle(1, today.AddHours(8), StoredPlate),
+            CreateVehicle(2, today.AddHours(9), OtherPlate));
+
+        var query = CreateDashboardQuery(database, clock);
+
+        var part1Full = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part1 = "۹۸" },
+            CancellationToken.None);
+        Assert.Equal(new[] { 1 }, part1Full.Items.Select(item => item.Id).ToArray());
+
+        var part3Full = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part3 = "۶۸" },
+            CancellationToken.None);
+        Assert.Equal(new[] { 1 }, part3Full.Items.Select(item => item.Id).ToArray());
+
+        var partialPart1 = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part1 = "9" },
+            CancellationToken.None);
+        Assert.Equal(new[] { 1 }, partialPart1.Items.Select(item => item.Id).ToArray());
+
+        var partialPart3 = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part3 = "6" },
+            CancellationToken.None);
+        Assert.Equal(new[] { 1 }, partialPart3.Items.Select(item => item.Id).ToArray());
+
+        var oldPart1Position = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part1 = "۶۸" },
+            CancellationToken.None);
+        Assert.Empty(oldPart1Position.Items);
+
+        var oldPart3Position = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Part3 = "۹۸" },
+            CancellationToken.None);
+        Assert.Empty(oldPart3Position.Items);
+
+        var emptyFields = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest
+            {
+                Part1 = " ",
+                Letter = "",
+                Part2 = null,
+                Part3 = "\t"
+            },
+            CancellationToken.None);
+        Assert.Equal(new[] { 2, 1 }, emptyFields.Items.Select(item => item.Id).ToArray());
     }
 
     [Fact]

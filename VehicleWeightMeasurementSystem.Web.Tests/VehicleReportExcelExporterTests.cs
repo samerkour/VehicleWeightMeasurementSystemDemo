@@ -256,10 +256,10 @@ public sealed class VehicleReportExcelExporterTests
                 FromInclusive = start,
                 ToExclusive = start.AddDays(1),
                 LineId = 7,
-                Part1 = "58",
+                Part1 = "44",
                 Letter = "ص",
                 Part2 = "362",
-                Part3 = "44"
+                Part3 = "58"
             },
             Sort = "timestamp",
             Descending = false,

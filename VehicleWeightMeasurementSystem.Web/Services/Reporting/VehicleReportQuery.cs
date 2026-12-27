@@ -535,10 +535,14 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
                 Expression.Property(normalizedPlate, nameof(string.Length)),
                 Expression.Constant(13));
 
-            body = AddSectionCondition(body, normalizedPlate, filter.Part1, 0, 2);
+            // Search inputs are intentionally swapped for the first and last
+            // numeric sections: search Part1 matches stored Part3, and search
+            // Part3 matches stored Part1. Letter and Part2 stay in place, and
+            // this swap is applied only here when building the predicate.
+            body = AddSectionCondition(body, normalizedPlate, filter.Part1, 11, 2);
             body = AddSectionCondition(body, normalizedPlate, filter.Letter, 10, 1);
             body = AddSectionCondition(body, normalizedPlate, filter.Part2, 7, 3);
-            body = AddSectionCondition(body, normalizedPlate, filter.Part3, 11, 2);
+            body = AddSectionCondition(body, normalizedPlate, filter.Part3, 0, 2);
         }
 
         // Legacy single-field query tokens remain supported when no section

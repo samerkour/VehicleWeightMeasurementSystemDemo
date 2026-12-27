@@ -118,21 +118,23 @@ public sealed class VehicleReportQueryTests
     }
 
     [Theory]
-    [InlineData("۶۸", null, null, null)]
-    [InlineData("6", null, null, null)]
+    [InlineData("۹۸", null, null, null)]
+    [InlineData("9", null, null, null)]
     [InlineData("8", null, null, null)]
-    [InlineData("٦٨", null, null, null)]
+    [InlineData("٩٨", null, null, null)]
     [InlineData(null, "ع", null, null)]
     [InlineData(null, null, "۱۱۴", null)]
     [InlineData(null, null, "11", null)]
     [InlineData(null, null, "1", null)]
+    [InlineData(null, null, "14", null)]
     [InlineData(null, null, "١-١٤", null)]
-    [InlineData(null, null, null, "۹۸")]
-    [InlineData(null, null, null, "9")]
-    [InlineData(null, null, null, "٩/٨")]
-    [InlineData("۶۸", "ع", "۱۱۴", "۹۸")]
-    [InlineData("۶۸", null, "۱۱۴", null)]
-    [InlineData(null, "ع", null, "۹۸")]
+    [InlineData(null, null, null, "۶۸")]
+    [InlineData(null, null, null, "6")]
+    [InlineData(null, null, null, "8")]
+    [InlineData(null, null, null, "٦/٨")]
+    [InlineData("۹۸", "ع", "۱۱۴", "۶۸")]
+    [InlineData("۹۸", null, "۱۱۴", null)]
+    [InlineData(null, "ع", null, "۶۸")]
     public async Task SearchAsync_FiltersByIndependentPlateSections(
         string? part1,
         string? letter,
@@ -155,11 +157,13 @@ public sealed class VehicleReportQueryTests
     [InlineData("۱۹۸", null, null, null)]
     [InlineData(null, null, "۶۸", null)]
     [InlineData(null, null, null, "۱۱۴")]
-    [InlineData("۶۸", null, "۳۴۵", null)]
+    [InlineData("۶۸", null, null, null)]
+    [InlineData(null, null, null, "۹۸")]
+    [InlineData("۹۸", null, "۳۴۵", null)]
     [InlineData("۱۲", null, "۱۱۴", null)]
-    [InlineData("۶۸", "ب", null, null)]
-    [InlineData("۶۸", "ع", "۱۱۴", "۶۷")]
-    [InlineData("۶۸", null, null, "۹۹")]
+    [InlineData("۹۸", "ب", null, null)]
+    [InlineData("۹۸", "ع", "۱۱۴", "۶۷")]
+    [InlineData("۹۸", null, null, "۹۹")]
     public async Task SearchAsync_RejectsSectionMismatchesAndCrossSectionValues(
         string? part1,
         string? letter,
@@ -180,14 +184,33 @@ public sealed class VehicleReportQueryTests
         using var database = new SqliteTestDatabase();
 
         var matched = await database.Query.SearchAsync(
-            ParseSections("۱۲", "ب", "۳۴۵", "۶۷"),
+            ParseSections("۶۷", "ب", "۳۴۵", "۱۲"),
             CancellationToken.None);
         Assert.Equal(new[] { 2 }, matched.Items.Select(item => item.Id).ToArray());
 
         var mismatched = await database.Query.SearchAsync(
-            ParseSections("۱۲", "ب", "۱۱۴", "۶۷"),
+            ParseSections("۶۷", "ب", "۱۱۴", "۱۲"),
             CancellationToken.None);
         Assert.Empty(mismatched.Items);
+    }
+
+    [Fact]
+    public async Task SearchAsync_MatchesSwappedFirstAndLastSectionsAndRejectsOldOrder()
+    {
+        using var database = new SqliteTestDatabase();
+
+        var swapped = await database.Query.SearchAsync(
+            ParseSections("۹۸", "ع", "۱۱۴", "۶۸"),
+            CancellationToken.None);
+        Assert.Equal(new[] { 1, 3 }, swapped.Items.Select(item => item.Id).OrderBy(id => id).ToArray());
+        var row = Assert.Single(swapped.Items, item => item.Id == 1);
+        Assert.Equal(StoredPlate, row.PlateNumber);
+        Assert.Equal(StoredPlate, row.PlateDisplay);
+
+        var oldOrder = await database.Query.SearchAsync(
+            ParseSections("۶۸", "ع", "۱۱۴", "۹۸"),
+            CancellationToken.None);
+        Assert.Empty(oldOrder.Items);
     }
 
     [Theory]
@@ -208,7 +231,7 @@ public sealed class VehicleReportQueryTests
     {
         using var database = new SqliteTestDatabase();
         var page = await database.Query.SearchAsync(
-            ParseSections("۶۸", "ع", "۱۱۴", "۹۸"),
+            ParseSections("۹۸", "ع", "۱۱۴", "۶۸"),
             CancellationToken.None);
         var row = Assert.Single(page.Items, item => item.Id == 1);
 
@@ -236,7 +259,7 @@ public sealed class VehicleReportQueryTests
         });
 
         var page = await database.Query.SearchAsync(
-            ParseSections("۵۸", "ص", "۳۶۲", "۴۴"),
+            ParseSections("۴۴", "ص", "۳۶۲", "۵۸"),
             CancellationToken.None);
 
         var row = Assert.Single(page.Items);
@@ -310,10 +333,10 @@ public sealed class VehicleReportQueryTests
                 FromInclusive = start,
                 ToExclusive = start.AddDays(1),
                 LineId = 1,
-                Part1 = "58",
+                Part1 = "44",
                 Letter = "ص",
                 Part2 = "362",
-                Part3 = "44"
+                Part3 = "58"
             },
             Sort = "speed",
             Descending = true,
@@ -402,7 +425,7 @@ public sealed class VehicleReportQueryTests
     [Fact]
     public void BuildPlatePredicate_TranslatesSectionFiltersToSqlServer()
     {
-        var parameters = ParseSections("۶۸", "ع", "۱۱۴", "۹۸");
+        var parameters = ParseSections("۹۸", "ع", "۱۱۴", "۶۸");
         var method = typeof(VehicleReportQuery).GetMethod(
             "BuildPlatePredicate",
             BindingFlags.NonPublic | BindingFlags.Static);

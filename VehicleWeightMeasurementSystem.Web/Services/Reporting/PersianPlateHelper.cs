@@ -549,10 +549,11 @@ public static class PersianPlateHelper
     }
 
     /// <summary>
-    /// Matches independently entered plate sections against the corresponding
-    /// sections of a stored plate. Empty/whitespace fields are ignored and
-    /// populated fields are combined with AND. Numeric sections support
-    /// partial matching within their own section only.
+    /// Matches independently entered plate sections against the stored plate.
+    /// Search Part1 matches stored Part3 and search Part3 matches stored Part1;
+    /// Letter and Part2 match their corresponding stored sections. Empty/whitespace
+    /// fields are ignored, populated fields are combined with AND, and numeric
+    /// sections support partial matching within their matched stored section only.
     /// </summary>
     public static bool MatchesPlateSections(
         string? storedPlate,
@@ -580,10 +581,10 @@ public static class PersianPlateHelper
             return false;
         }
 
-        return (queryPart1.Length == 0 || sections.Part1.Contains(queryPart1, StringComparison.Ordinal)) &&
+        return (queryPart1.Length == 0 || sections.Part3.Contains(queryPart1, StringComparison.Ordinal)) &&
                (queryLetter.Length == 0 || sections.Letter.Contains(queryLetter, StringComparison.Ordinal)) &&
                (queryPart2.Length == 0 || sections.Part2.Contains(queryPart2, StringComparison.Ordinal)) &&
-               (queryPart3.Length == 0 || sections.Part3.Contains(queryPart3, StringComparison.Ordinal));
+               (queryPart3.Length == 0 || sections.Part1.Contains(queryPart3, StringComparison.Ordinal));
     }
 
     private static bool IsOptionalSeparator(char character) => character switch
