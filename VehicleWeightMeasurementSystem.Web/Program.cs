@@ -324,6 +324,8 @@ builder.Services.AddSingleton<IVehicleReportExcelExporter, VehicleReportExcelExp
 // diagnostics controller, and the hosted-service registration reuses it.
 builder.Services.AddSingleton<VehicleMonitorCache>();
 builder.Services.AddSingleton<IVehicleMonitorQuery, VehicleMonitorQuery>();
+builder.Services.AddSingleton<IVehicleDashboardQuery, VehicleDashboardQuery>();
+builder.Services.AddSingleton<IVehicleAxleQuery, VehicleAxleQuery>();
 builder.Services.AddSingleton<IVehicleImageService, VehicleImageService>();
 builder.Services.AddSingleton<VehiclePollingService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<VehiclePollingService>());

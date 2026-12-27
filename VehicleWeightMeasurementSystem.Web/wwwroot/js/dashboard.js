@@ -2,13 +2,43 @@
     'use strict';
 
     const plateSearch = window.IranianPlateSearch;
-    const MAX_CLIENT_ROWS = 200;
     const pollInterval = 5000; // 5 seconds
     const IMAGE_MESSAGES = {
         noImage: 'تصویری برای این خودرو ثبت نشده است.',
         unavailable: 'فایل تصویر این خودرو در دسترس نیست.',
         serverError: 'خطا در دریافت تصویر خودرو.',
         networkError: 'خطا در ارتباط با سرور برای دریافت تصویر خودرو.'
+    };
+    const AXLE_MESSAGES = {
+        empty: 'اطلاعات محوری برای این خودرو ثبت نشده است.',
+        notFound: 'خودروی مورد نظر یافت نشد.',
+        invalidId: 'شناسه خودرو نامعتبر است.',
+        serverError: 'خطا در دریافت اطلاعات محورها؛ لطفاً دوباره تلاش کنید.',
+        networkError: 'خطا در ارتباط با سرور برای دریافت اطلاعات محورها.',
+        invalidResponse: 'پاسخ نامعتبر از سرور دریافت شد؛ لطفاً دوباره تلاش کنید.'
+    };
+    const SORT_KEYS = {
+        timestamp: 'timestamp',
+        time: 'timestamp',
+        date: 'timestamp',
+        plate: 'plate',
+        platenumber: 'plate',
+        speed: 'speed',
+        grossweight: 'grossWeight',
+        totalweight: 'grossWeight',
+        weight: 'grossWeight',
+        allowedweight: 'standardWeight',
+        standardweight: 'standardWeight',
+        maxallowedweight: 'standardWeight',
+        overweight: 'totalOverWeight',
+        totaloverweight: 'totalOverWeight',
+        excessweight: 'totalOverWeight',
+        axlecount: 'axleCount',
+        axles: 'axleCount',
+        crimecodes: 'crimeCodes',
+        codes: 'crimeCodes',
+        violation: 'violation',
+        violationstatus: 'violation'
     };
     const HTML_ESCAPES = {
         '&': '&amp;',
@@ -19,11 +49,22 @@
     };
 
     const state = {
-        rows: new Map(),
+        page: 1,
+        pageSize: 25,
+        totalCount: 0,
+        totalPages: 0,
+        dayTotal: 0,
+        daySpeed: 0,
+        dayWeight: 0,
         sortKey: 'timestamp',
         sortDir: 'desc',
         search: { part1: '', letter: '', part2: '', part3: '' },
         violation: 'all',
+        loading: false,
+        requestSeq: 0,
+        pageAbort: null,
+        refreshTimer: null,
+        refreshQueued: false,
         hls: null,
         camera: null,
         signalRConnection: null,
@@ -32,12 +73,13 @@
         fallbackTimer: null,
         fallbackPollInFlight: false,
         cameraTimer: null,
-        renderScheduled: false,
-        lastRenderAt: 0,
         imageRequestId: 0,
         imageAbort: null,
         imageObjectUrl: null,
-        imageLastFocus: null
+        imageLastFocus: null,
+        axleRequestId: 0,
+        axleAbort: null,
+        axleLastFocus: null
     };
 
     const els = {};
@@ -50,14 +92,26 @@
 
     function init() {
         cacheElements();
+        readInitialState();
         bindControls();
         updateSortIndicators();
+        updatePager();
         bootstrap();
         state.cameraTimer = window.setInterval(refreshCameraStatus, 3000);
     }
 
     function cacheElements() {
+        els.page = document.getElementById('dashboardPage');
         els.tbody = document.getElementById('vehicleRows');
+        els.tableWrap = document.getElementById('dashboardTableWrap');
+        els.pageError = document.getElementById('dashboardError');
+        els.summary = document.getElementById('dashboardSummary');
+        els.pageSize = document.getElementById('pageSize');
+        els.firstPage = document.getElementById('firstPage');
+        els.prevPage = document.getElementById('prevPage');
+        els.nextPage = document.getElementById('nextPage');
+        els.lastPage = document.getElementById('lastPage');
+        els.pageInfo = document.getElementById('pageInfo');
         els.plateSearch = document.querySelector('[data-plate-search]');
         els.plateInputs = els.plateSearch
             ? Array.prototype.slice.call(els.plateSearch.querySelectorAll('input[data-plate-section]'))
@@ -90,6 +144,36 @@
         els.imageImg = document.getElementById('vehicleImage');
         els.imageMessage = document.getElementById('vehicleImageMessage');
         els.imageMeta = document.getElementById('vehicleImageMeta');
+        els.axleModal = document.getElementById('vehicleAxleModal');
+        els.axleDialog = els.axleModal ? els.axleModal.querySelector('.image-modal-dialog') : null;
+        els.axleClose = document.getElementById('vehicleAxleClose');
+        els.axleLoader = document.getElementById('vehicleAxleLoader');
+        els.axleError = document.getElementById('vehicleAxleError');
+        els.axleEmpty = document.getElementById('vehicleAxleEmpty');
+        els.axleIncomplete = document.getElementById('vehicleAxleIncomplete');
+        els.axleContent = document.getElementById('vehicleAxleContent');
+        els.axleRows = document.getElementById('vehicleAxleRows');
+        els.axleMeta = document.getElementById('vehicleAxleMeta');
+    }
+
+    function readInitialState() {
+        const data = els.page ? els.page.dataset : {};
+        state.page = parsePositiveInt(data.page) || 1;
+        state.pageSize = parsePositiveInt(data.pageSize) || 25;
+        state.totalCount = parseNonNegativeInt(data.totalCount);
+        state.totalPages = parseNonNegativeInt(data.totalPages);
+        state.dayTotal = parseNonNegativeInt(data.dayTotal);
+        state.daySpeed = parseNonNegativeInt(data.daySpeed);
+        state.dayWeight = parseNonNegativeInt(data.dayWeight);
+        state.sortKey = normalizeSortKey(data.sort) || 'timestamp';
+        state.sortDir = data.sortDir === 'asc' ? 'asc' : 'desc';
+
+        if (plateSearch && els.plateSearch) {
+            state.search = plateSearch.getSectionFilterFrom(els.plateSearch);
+        }
+        if (els.violation && els.violation.value) {
+            state.violation = els.violation.value;
+        }
     }
 
     function bindControls() {
@@ -106,33 +190,63 @@
                 }
 
                 updateSortIndicators();
-                scheduleRender();
+                loadPage(1, { userInitiated: true });
             });
         });
 
         if (els.plateInputs && els.plateInputs.length > 0) {
             let timer = null;
             const applySearch = function () {
-                state.search = plateSearch.getSectionFilterFrom(els.plateSearch);
-                scheduleRender();
+                if (plateSearch) {
+                    state.search = plateSearch.getSectionFilterFrom(els.plateSearch);
+                }
+                loadPage(1, { userInitiated: true });
             };
             const scheduleSearch = function () {
                 window.clearTimeout(timer);
-                timer = window.setTimeout(applySearch, 120);
+                timer = window.setTimeout(applySearch, 220);
             };
             els.plateInputs.forEach(function (input) {
                 input.addEventListener('input', scheduleSearch);
                 input.addEventListener('search', scheduleSearch);
                 input.addEventListener('change', scheduleSearch);
             });
+            if (els.plateSearch) {
+                els.plateSearch.addEventListener('plate-search:clear', function () {
+                    window.clearTimeout(timer);
+                    timer = window.setTimeout(applySearch, 0);
+                });
+            }
         }
 
         if (els.violation) {
             els.violation.addEventListener('change', function () {
-                state.violation = els.violation.value;
-                scheduleRender();
+                state.violation = els.violation.value || 'all';
+                loadPage(1, { userInitiated: true });
             });
         }
+
+        if (els.pageSize) {
+            els.pageSize.addEventListener('change', function () {
+                const size = parsePositiveInt(els.pageSize.value);
+                if (!size) return;
+                state.pageSize = size;
+                // Keep the current page when possible; the server clamps to the
+                // last available page if the new page size shrinks the range.
+                loadPage(state.page, { userInitiated: true });
+            });
+        }
+
+        bindPagerButton(els.firstPage, function () { loadPage(1, { userInitiated: true }); });
+        bindPagerButton(els.prevPage, function () {
+            loadPage(Math.max(1, state.page - 1), { userInitiated: true });
+        });
+        bindPagerButton(els.nextPage, function () {
+            loadPage(state.page + 1, { userInitiated: true });
+        });
+        bindPagerButton(els.lastPage, function () {
+            loadPage(Math.max(1, state.totalPages), { userInitiated: true });
+        });
 
         if (els.cameraReconnect) {
             els.cameraReconnect.addEventListener('click', onReconnectClick);
@@ -140,7 +254,23 @@
 
         if (els.tbody) {
             els.tbody.addEventListener('click', function (event) {
-                const button = event.target.closest ? event.target.closest('.btn-image') : null;
+                const target = event.target;
+                if (!target || !target.closest) {
+                    return;
+                }
+
+                const axleButton = target.closest('.btn-axle');
+                if (axleButton && els.tbody.contains(axleButton)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const vehicleId = Number(axleButton.dataset.vehicleId);
+                    if (Number.isInteger(vehicleId) && vehicleId > 0) {
+                        openVehicleAxles(vehicleId, axleButton.dataset.plate || '');
+                    }
+                    return;
+                }
+
+                const button = target.closest('.btn-image');
                 if (!button || !els.tbody.contains(button)) {
                     return;
                 }
@@ -156,7 +286,7 @@
         }
 
         if (els.imageClose) {
-            els.imageClose.addEventListener('click', closeVehicleImage);
+            els.imageClose.addEventListener('click', function () { closeVehicleImage(); });
         }
 
         if (els.imageModal) {
@@ -168,19 +298,39 @@
             });
         }
 
+        if (els.axleClose) {
+            els.axleClose.addEventListener('click', function () { closeVehicleAxles(); });
+        }
+
+        if (els.axleModal) {
+            els.axleModal.addEventListener('click', function (event) {
+                if (event.target === els.axleModal ||
+                    (event.target.hasAttribute && event.target.hasAttribute('data-axle-close'))) {
+                    closeVehicleAxles();
+                }
+            });
+        }
+
         document.addEventListener('keydown', function (event) {
-            if (!els.imageModal || els.imageModal.hidden) {
+            const axleOpen = els.axleModal && !els.axleModal.hidden;
+            const imageOpen = els.imageModal && !els.imageModal.hidden;
+            if (!axleOpen && !imageOpen) {
                 return;
             }
 
+            const activeDialog = axleOpen ? els.axleDialog : els.imageDialog;
             if (event.key === 'Escape') {
                 event.preventDefault();
-                closeVehicleImage();
+                if (axleOpen) {
+                    closeVehicleAxles();
+                } else {
+                    closeVehicleImage();
+                }
                 return;
             }
 
-            if (event.key === 'Tab' && els.imageDialog) {
-                const focusable = els.imageDialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            if (event.key === 'Tab' && activeDialog) {
+                const focusable = activeDialog.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
                 if (!focusable.length) {
                     return;
                 }
@@ -199,9 +349,11 @@
 
         // Numbers/times are formatted with the Persian locale by the browser.
         window.addEventListener('beforeunload', function () {
+            clearRefreshTimer();
             stopFallbackPolling();
             destroyHls();
             closeVehicleImage(true);
+            closeVehicleAxles(true);
             if (state.cameraTimer) {
                 window.clearInterval(state.cameraTimer);
             }
@@ -211,174 +363,202 @@
         });
     }
 
+    function bindPagerButton(button, handler) {
+        if (!button) {
+            return;
+        }
+        button.addEventListener('click', function () {
+            if (button.disabled) {
+                return;
+            }
+            handler();
+        });
+    }
+
     async function bootstrap() {
-        await loadInitialRows();
         await startSignalR();
         await refreshCameraStatus();
     }
 
-    async function loadInitialRows() {
-        try {
-            const response = await fetch('/api/vehicles/latest?count=' + MAX_CLIENT_ROWS, { cache: 'no-store' });
-            if (!response.ok) {
-                throw new Error('HTTP ' + response.status);
-            }
-
-            const rows = await response.json();
-            if (Array.isArray(rows) && rows.length > 0) {
-                replaceRows(rows);
-            }
-        } catch (error) {
-            console.warn('Initial vehicle load failed', error);
-        }
-    }
-
     /* ---------------------------------------------------------------- data */
 
-    function replaceRows(rows) {
-        state.rows.clear();
-        upsertRows(rows, true);
-    }
+    function buildQueryParams(page) {
+        const params = new URLSearchParams();
+        const search = state.search || {};
+        ['part1', 'letter', 'part2', 'part3'].forEach(function (key) {
+            const value = search[key];
+            if (typeof value === 'string' && value.length > 0) {
+                params.set(key, value);
+            }
+        });
 
-    function upsertRows(rows, trim) {
-        if (!Array.isArray(rows)) {
-            return;
+        if (state.violation && state.violation !== 'all') {
+            params.set('violationStatus', state.violation);
         }
 
-        rows.forEach(function (row) {
-            if (!row || typeof row.id !== 'number') {
+        params.set('page', String(page));
+        params.set('pageSize', String(state.pageSize));
+        params.set('sort', state.sortKey);
+        params.set('sortDir', state.sortDir);
+        return params;
+    }
+
+    async function loadPage(page, options) {
+        const userInitiated = !!(options && options.userInitiated);
+        let target = parsePositiveInt(page) || 1;
+        if (state.totalPages > 0 && target > state.totalPages) {
+            target = state.totalPages;
+        }
+
+        if (userInitiated) {
+            clearRefreshTimer();
+            state.refreshQueued = false;
+        }
+
+        if (state.pageAbort) {
+            try { state.pageAbort.abort(); } catch (ignored) { /* noop */ }
+        }
+
+        const controller = new AbortController();
+        state.pageAbort = controller;
+        const seq = ++state.requestSeq;
+        state.loading = true;
+
+        if (userInitiated) {
+            setTableLoading(true);
+            hideDashboardError();
+        }
+        updatePager();
+
+        const params = buildQueryParams(target);
+
+        try {
+            const response = await fetch('/api/dashboard/vehicles?' + params.toString(), {
+                method: 'GET',
+                cache: 'no-store',
+                headers: { 'Accept': 'application/json' },
+                signal: controller.signal
+            });
+
+            let body = null;
+            try {
+                body = await response.json();
+            } catch (ignored) {
+                /* status/fallback message below */
+            }
+
+            if (seq !== state.requestSeq) {
                 return;
             }
-            state.rows.set(row.id, row);
-        });
 
-        if (trim !== false) {
-            trimRows();
-        }
-
-        scheduleRender();
-    }
-
-    function trimRows() {
-        if (state.rows.size <= MAX_CLIENT_ROWS) {
-            return;
-        }
-
-        const sorted = Array.from(state.rows.values()).sort(function (a, b) {
-            return timestampOf(b) - timestampOf(a) || b.id - a.id;
-        });
-
-        const keep = new Set(sorted.slice(0, MAX_CLIENT_ROWS).map(function (row) {
-            return row.id;
-        }));
-
-        Array.from(state.rows.keys()).forEach(function (id) {
-            if (!keep.has(id)) {
-                state.rows.delete(id);
+            if (!response.ok) {
+                const serverMessage = body && typeof body.error === 'string' && body.error.trim()
+                    ? body.error.trim()
+                    : null;
+                showDashboardError(serverMessage || 'خطا در دریافت رکوردهای امروز؛ لطفاً دوباره تلاش کنید.');
+                return;
             }
-        });
+
+            try {
+                applyPage(body);
+                hideDashboardError();
+            } catch (ignored) {
+                showDashboardError('پاسخ نامعتبر از سرور دریافت شد؛ لطفاً دوباره تلاش کنید.');
+            }
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return;
+            }
+            if (seq !== state.requestSeq) {
+                return;
+            }
+            showDashboardError('خطا در ارتباط با سرور برای دریافت رکوردهای امروز.');
+        } finally {
+            if (seq !== state.requestSeq) {
+                return;
+            }
+
+            state.loading = false;
+            state.pageAbort = null;
+            if (userInitiated) {
+                setTableLoading(false);
+            }
+            updatePager();
+
+            if (state.refreshQueued) {
+                state.refreshQueued = false;
+                schedulePageRefresh(0);
+            }
+        }
     }
 
-    function timestampOf(row) {
-        const value = new Date(row.timestamp).getTime();
-        return Number.isNaN(value) ? 0 : value;
-    }
-
-    function violationRank(row) {
-        if (row.speedViolation && row.weightViolation) return 3;
-        if (row.speedViolation) return 2;
-        if (row.weightViolation) return 1;
-        return 0;
-    }
-
-    function matchesFilters(row) {
-        if (state.violation === 'speed' && !row.speedViolation) return false;
-        if (state.violation === 'weight' && !row.weightViolation) return false;
-        if (state.violation === 'none' && (row.speedViolation || row.weightViolation)) return false;
-
-        if (!plateSearch.matchesSectionFilter(row.plateNumber, state.search)) {
-            return false;
+    function applyPage(page) {
+        if (!page || !Array.isArray(page.items)) {
+            throw new Error('Invalid payload');
         }
 
-        return true;
+        state.page = parsePositiveInt(page.page) || 1;
+        state.pageSize = parsePositiveInt(page.pageSize) || state.pageSize;
+        state.totalCount = parseNonNegativeInt(page.totalCount);
+        state.totalPages = parseNonNegativeInt(page.totalPages);
+        state.dayTotal = parseNonNegativeInt(page.dayTotalCount);
+        state.daySpeed = parseNonNegativeInt(page.daySpeedViolationCount);
+        state.dayWeight = parseNonNegativeInt(page.dayWeightViolationCount);
+
+        const mappedSort = normalizeSortKey(page.sort);
+        if (mappedSort) {
+            state.sortKey = mappedSort;
+        }
+        state.sortDir = page.sortDir === 'asc' ? 'asc' : 'desc';
+
+        syncPageSizeSelect();
+        renderRows(page.items);
+        updateStats(page.items.length);
+        updateSummary();
+        updateSortIndicators();
+        updatePager();
     }
 
-    function compareRows(a, b) {
-        let av;
-        let bv;
-
-        switch (state.sortKey) {
-            case 'timestamp':
-                av = timestampOf(a);
-                bv = timestampOf(b);
-                break;
-            case 'plate':
-                av = a.plateNumber || '';
-                bv = b.plateNumber || '';
-                break;
-            case 'violation':
-                av = violationRank(a);
-                bv = violationRank(b);
-                break;
-            default:
-                av = a[state.sortKey];
-                bv = b[state.sortKey];
-                break;
-        }
-
-        let comparison;
-        if (typeof av === 'string' || typeof bv === 'string') {
-            comparison = String(av == null ? '' : av)
-                .localeCompare(String(bv == null ? '' : bv), 'fa');
-        } else {
-            comparison = (Number(av) || 0) - (Number(bv) || 0);
-        }
-
-        if (comparison === 0) {
-            comparison = a.id - b.id;
-        }
-
-        return state.sortDir === 'asc' ? comparison : -comparison;
-    }
-
-    function scheduleRender() {
-        if (state.renderScheduled) {
+    function syncPageSizeSelect() {
+        if (!els.pageSize) {
             return;
         }
 
-        state.renderScheduled = true;
-        const elapsed = Date.now() - state.lastRenderAt;
-        const delay = Math.max(0, 120 - elapsed);
-
-        window.setTimeout(function () {
-            state.renderScheduled = false;
-            state.lastRenderAt = Date.now();
-            renderRows();
-        }, delay);
+        const value = String(state.pageSize);
+        let exists = false;
+        for (let i = 0; i < els.pageSize.options.length; i++) {
+            if (els.pageSize.options[i].value === value) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = formatInt(state.pageSize);
+            els.pageSize.appendChild(option);
+        }
+        els.pageSize.value = value;
     }
 
-    function renderRows() {
+    function renderRows(items) {
         if (!els.tbody) {
             return;
         }
 
-        const rows = Array.from(state.rows.values())
-            .filter(matchesFilters)
-            .sort(compareRows);
-
-        const emptyMessage = state.rows.size === 0
-            ? 'در انتظار دریافت داده از پایگاه داده...'
-            : 'هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد.';
+        const rows = Array.isArray(items)
+            ? items.filter(function (row) { return row && typeof row === 'object'; })
+            : [];
 
         els.tbody.innerHTML = rows.length > 0
             ? rows.map(rowHtml).join('')
-            : emptyRowHtml(emptyMessage);
+            : emptyRowHtml(emptyTableMessage());
+    }
 
-        if (els.visibleCount) {
-            els.visibleCount.textContent = formatInt(rows.length);
-        }
-
-        updateStats();
+    function emptyTableMessage() {
+        return state.dayTotal === 0
+            ? 'رکوردی برای امروز ثبت نشده است.'
+            : 'هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد.';
     }
 
     function rowHtml(row) {
@@ -392,10 +572,15 @@
 
         const maxAxle = formatNumber(row.maxAxleWeight, 0);
         const axleTitle = 'حداکثر وزن محور: ' + maxAxle + ' kg | محور اضافه‌بار: ' + formatInt(row.overweightAxleCount);
+        const rawPlate = row.plateNumber;
+        const plateDisplay = (plateSearch && rawPlate
+            ? plateSearch.normalizeDisplay(rawPlate)
+            : rawPlate) || '—';
+        const vehicleId = Number(row.id);
 
-        return '<tr class="' + rowClass + '" data-id="' + row.id + '">' +
+        return '<tr class="' + rowClass + '" data-id="' + vehicleId + '">' +
             '<td class="nowrap">' + formatTime(row.timestamp) + '</td>' +
-            '<td class="plate">' + escapeHtml(plateSearch.normalizeDisplay(row.plateNumber) || '—') + '</td>' +
+            '<td class="plate">' + escapeHtml(plateDisplay) + '</td>' +
             '<td class="num">' + formatNumber(row.speed, 1) + '</td>' +
             '<td class="num">' + formatNumber(row.grossWeight, 0) + '</td>' +
             '<td class="num">' + formatNumber(row.standardWeight, 0) + '</td>' +
@@ -403,14 +588,17 @@
             '<td class="num" title="' + escapeHtml(axleTitle) + '">' + formatInt(row.axleCount) + '</td>' +
             '<td class="codes">' + escapeHtml(row.crimeCodes || '—') + '</td>' +
             '<td class="badges">' + badges(row) + '</td>' +
+            '<td class="axle-cell">' +
+                '<button type="button" class="btn-axle" data-vehicle-id="' + vehicleId + '" data-plate="' + escapeHtml(plateDisplay) + '" aria-label="جزئیات محورهای خودرو">جزئیات محورها</button>' +
+            '</td>' +
             '<td class="image-cell">' +
-                '<button type="button" class="btn-image" data-vehicle-id="' + Number(row.id) + '" aria-label="نمایش تصویر خودرو">نمایش تصویر</button>' +
+                '<button type="button" class="btn-image" data-vehicle-id="' + vehicleId + '" aria-label="نمایش تصویر خودرو">نمایش تصویر</button>' +
             '</td>' +
             '</tr>';
     }
 
     function emptyRowHtml(message) {
-        return '<tr class="empty-row"><td colspan="10">' + escapeHtml(message) + '</td></tr>';
+        return '<tr class="empty-row"><td colspan="11">' + escapeHtml(message) + '</td></tr>';
     }
 
     function badges(row) {
@@ -429,18 +617,50 @@
         return result.join('');
     }
 
-    function updateStats() {
-        let speed = 0;
-        let weight = 0;
+    function updateStats(pageRowCount) {
+        setText(els.statTotal, formatInt(state.dayTotal));
+        setText(els.statSpeed, formatInt(state.daySpeed));
+        setText(els.statWeight, formatInt(state.dayWeight));
+        setText(els.visibleCount, formatInt(pageRowCount));
+    }
 
-        state.rows.forEach(function (row) {
-            if (row.speedViolation) speed++;
-            if (row.weightViolation) weight++;
-        });
+    function updateSummary() {
+        let text;
+        if (state.totalCount === 0) {
+            text = state.dayTotal === 0
+                ? 'رکوردی برای امروز ثبت نشده است'
+                : 'هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد';
+        } else {
+            const start = ((state.page - 1) * state.pageSize) + 1;
+            const end = Math.min(state.totalCount, state.page * state.pageSize);
+            text = 'نمایش ' + formatInt(start) + ' تا ' + formatInt(end) + ' از ' + formatInt(state.totalCount) + ' رکورد';
+            if (state.totalCount !== state.dayTotal) {
+                text += ' (کل امروز: ' + formatInt(state.dayTotal) + ')';
+            }
+        }
+        setText(els.summary, text);
+    }
 
-        setText(els.statTotal, formatInt(state.rows.size));
-        setText(els.statSpeed, formatInt(speed));
-        setText(els.statWeight, formatInt(weight));
+    function updatePager() {
+        const displayedPage = Math.max(1, state.page || 1);
+        const displayedPages = Math.max(1, state.totalPages || 0);
+        const hasRows = state.totalCount > 0 && state.totalPages > 0;
+        const busy = !!state.loading;
+
+        setText(els.pageInfo, 'صفحه ' + formatInt(displayedPage) + ' از ' + formatInt(displayedPages));
+
+        if (els.firstPage) {
+            els.firstPage.disabled = busy || !hasRows || state.page <= 1;
+        }
+        if (els.prevPage) {
+            els.prevPage.disabled = busy || !hasRows || state.page <= 1;
+        }
+        if (els.nextPage) {
+            els.nextPage.disabled = busy || !hasRows || state.page >= state.totalPages;
+        }
+        if (els.lastPage) {
+            els.lastPage.disabled = busy || !hasRows || state.page >= state.totalPages;
+        }
     }
 
     function updateSortIndicators() {
@@ -453,6 +673,53 @@
                 th.setAttribute('aria-sort', state.sortDir === 'asc' ? 'ascending' : 'descending');
             }
         });
+    }
+
+    function setTableLoading(isLoading) {
+        if (!els.tableWrap) {
+            return;
+        }
+        els.tableWrap.classList.toggle('is-loading', !!isLoading);
+        els.tableWrap.setAttribute('aria-busy', isLoading ? 'true' : 'false');
+    }
+
+    function showDashboardError(message) {
+        if (!els.pageError) {
+            return;
+        }
+        els.pageError.textContent = message || 'خطا در دریافت رکوردهای امروز؛ لطفاً دوباره تلاش کنید.';
+        els.pageError.hidden = false;
+    }
+
+    function hideDashboardError() {
+        if (!els.pageError) {
+            return;
+        }
+        els.pageError.hidden = true;
+        els.pageError.textContent = '';
+    }
+
+    function schedulePageRefresh(delay) {
+        if (state.refreshTimer) {
+            return;
+        }
+
+        const wait = typeof delay === 'number' && delay >= 0 ? delay : 120;
+        state.refreshTimer = window.setTimeout(function () {
+            state.refreshTimer = null;
+            if (state.loading) {
+                state.refreshQueued = true;
+                return;
+            }
+            loadPage(state.page, { userInitiated: false });
+        }, wait);
+    }
+
+    function clearRefreshTimer() {
+        if (state.refreshTimer) {
+            window.clearTimeout(state.refreshTimer);
+            state.refreshTimer = null;
+        }
     }
 
     /* -------------------------------------------------------------- SignalR */
@@ -481,13 +748,15 @@
             .configureLogging(window.signalR.LogLevel.Warning)
             .build();
 
-        connection.on('Snapshot', function (rows) {
-            replaceRows(rows);
+        connection.on('Snapshot', function () {
+            // The push snapshot is capped for realtime fan-out; the dashboard
+            // always refreshes the current server page instead of using it.
             setSignalR(true, 'اتصال زنده');
+            schedulePageRefresh(100);
         });
 
-        connection.on('VehiclesUpdated', function (rows) {
-            upsertRows(rows, true);
+        connection.on('VehiclesUpdated', function () {
+            schedulePageRefresh(100);
         });
 
         connection.on('StatusUpdated', function (status) {
@@ -501,6 +770,7 @@
         connection.onreconnected(function () {
             stopFallbackPolling();
             setSignalR(true, 'اتصال زنده');
+            schedulePageRefresh(0);
             refreshCameraStatus();
         });
 
@@ -515,6 +785,7 @@
             state.signalRConnection = connection;
             stopFallbackPolling();
             setSignalR(true, 'اتصال زنده');
+            schedulePageRefresh(150);
         } catch (error) {
             console.warn('SignalR connection failed', error);
             setSignalR(false, 'اتصال برقرار نشد');
@@ -556,16 +827,14 @@
             }
             state.fallbackPollInFlight = true;
             try {
-                const responses = await Promise.all([
-                    fetch('/api/vehicles/latest?count=' + MAX_CLIENT_ROWS, { cache: 'no-store' }),
-                    fetch('/api/vehicles/status', { cache: 'no-store' })
-                ]);
-
-                if (responses[0].ok) {
-                    replaceRows(await responses[0].json());
+                const statusPromise = fetch('/api/vehicles/status', { cache: 'no-store' })
+                    .catch(function () { return null; });
+                if (!state.loading) {
+                    await loadPage(state.page, { userInitiated: false });
                 }
-                if (responses[1].ok) {
-                    applyVehicleStatus(await responses[1].json());
+                const statusResponse = await statusPromise;
+                if (statusResponse && statusResponse.ok) {
+                    applyVehicleStatus(await statusResponse.json());
                 }
             } catch (error) {
                 console.warn('Fallback polling failed', error);
@@ -848,6 +1117,10 @@
             return;
         }
 
+        if (els.axleModal && !els.axleModal.hidden) {
+            closeVehicleAxles(true);
+        }
+
         cancelVehicleImageRequest();
         revokeImageObjectUrl();
 
@@ -863,7 +1136,7 @@
         setText(els.imageMeta, 'شناسه رکورد: ' + formatInt(vehicleId));
 
         els.imageModal.hidden = false;
-        document.body.classList.add('image-modal-open');
+        syncBodyModalOpen();
 
         window.setTimeout(function () {
             if (requestId === state.imageRequestId && els.imageClose) {
@@ -1013,7 +1286,7 @@
             els.imageModal.hidden = true;
         }
 
-        document.body.classList.remove('image-modal-open');
+        syncBodyModalOpen();
 
         const lastFocus = state.imageLastFocus;
         state.imageLastFocus = null;
@@ -1048,7 +1321,365 @@
         }
     }
 
+    /* ---------------------------------------------------------- axle details */
+
+    function openVehicleAxles(vehicleId, plate) {
+        if (!els.axleModal) {
+            return;
+        }
+
+        if (els.imageModal && !els.imageModal.hidden) {
+            closeVehicleImage(true);
+        }
+
+        cancelAxleRequest();
+
+        const requestId = ++state.axleRequestId;
+        const controller = new AbortController();
+        state.axleAbort = controller;
+        state.axleLastFocus = document.activeElement;
+
+        let plateDisplay = plate;
+        if (plateSearch && plateDisplay) {
+            plateDisplay = plateSearch.normalizeDisplay(plateDisplay);
+        }
+        if (!plateDisplay) {
+            plateDisplay = '—';
+        }
+
+        resetAxleContent();
+        setText(els.axleMeta, formatAxleMeta(plateDisplay, vehicleId, null, 0, false));
+        if (els.axleLoader) {
+            els.axleLoader.hidden = false;
+        }
+
+        els.axleModal.hidden = false;
+        syncBodyModalOpen();
+
+        window.setTimeout(function () {
+            if (requestId === state.axleRequestId && els.axleClose) {
+                els.axleClose.focus();
+            }
+        }, 0);
+
+        loadVehicleAxles(vehicleId, plateDisplay, requestId, controller);
+    }
+
+    async function loadVehicleAxles(vehicleId, plateDisplay, requestId, controller) {
+        try {
+            const response = await fetch(
+                '/api/vehicles/' + encodeURIComponent(String(vehicleId)) + '/axles',
+                {
+                    method: 'GET',
+                    cache: 'no-store',
+                    signal: controller.signal,
+                    headers: { 'Accept': 'application/json' }
+                });
+
+            let body = null;
+            try {
+                body = await response.json();
+            } catch (ignored) {
+                /* fallback message below */
+            }
+
+            if (requestId !== state.axleRequestId) {
+                return;
+            }
+
+            if (!response.ok) {
+                const serverMessage = body && typeof body.message === 'string' && body.message.trim()
+                    ? body.message.trim()
+                    : null;
+                const fallback = response.status === 400
+                    ? AXLE_MESSAGES.invalidId
+                    : response.status === 404
+                        ? AXLE_MESSAGES.notFound
+                        : response.status >= 500
+                            ? AXLE_MESSAGES.serverError
+                            : AXLE_MESSAGES.networkError;
+                showAxleError(requestId, serverMessage || fallback);
+                return;
+            }
+
+            if (!body || !Array.isArray(body.axles)) {
+                showAxleError(requestId, AXLE_MESSAGES.invalidResponse);
+                return;
+            }
+
+            const plate = body.plateNumber && plateSearch
+                ? (plateSearch.normalizeDisplay(body.plateNumber) || plateDisplay)
+                : plateDisplay;
+            const expectedCount = parseExpectedAxleCount(body.expectedAxleCount);
+            const validAxles = body.axles.filter(function (item) {
+                return item && typeof item === 'object';
+            });
+            if (body.axles.length > 0 && validAxles.length === 0) {
+                showAxleError(requestId, AXLE_MESSAGES.invalidResponse);
+                return;
+            }
+
+            const sortedAxles = sortAxleRows(validAxles);
+            // Vehicles.AxleCount is authoritative. Never render more rows than
+            // the expected count, even if a response contains extra rows.
+            const displayedAxles = expectedCount !== null && expectedCount > 0
+                ? sortedAxles.slice(0, expectedCount)
+                : [];
+            const displayedCount = displayedAxles.length;
+            const incomplete = expectedCount !== null &&
+                expectedCount > 0 &&
+                displayedCount < expectedCount;
+            const warning = incomplete
+                ? 'اطلاعات محورها ناقص است: ' +
+                    formatInt(displayedCount) + ' از ' + formatInt(expectedCount) +
+                    ' محور ثبت شده است.'
+                : null;
+
+            setText(
+                els.axleMeta,
+                formatAxleMeta(plate || plateDisplay || '—', vehicleId, expectedCount, displayedCount, true)
+            );
+
+            if (displayedCount === 0) {
+                showAxleEmpty(requestId, warning);
+                return;
+            }
+
+            renderAxleRows(displayedAxles);
+            setAxleWarning(warning);
+
+            if (els.axleLoader) {
+                els.axleLoader.hidden = true;
+            }
+            if (els.axleError) {
+                els.axleError.hidden = true;
+                els.axleError.textContent = '';
+            }
+            if (els.axleEmpty) {
+                els.axleEmpty.hidden = true;
+            }
+            if (els.axleContent) {
+                els.axleContent.hidden = false;
+            }
+        } catch (error) {
+            if (error && error.name === 'AbortError') {
+                return;
+            }
+            if (requestId !== state.axleRequestId) {
+                return;
+            }
+            showAxleError(requestId, AXLE_MESSAGES.networkError);
+        }
+    }
+
+    function showAxleError(requestId, message) {
+        if (requestId !== state.axleRequestId) {
+            return;
+        }
+
+        if (els.axleLoader) {
+            els.axleLoader.hidden = true;
+        }
+        if (els.axleContent) {
+            els.axleContent.hidden = true;
+        }
+        if (els.axleEmpty) {
+            els.axleEmpty.hidden = true;
+        }
+        setAxleWarning(null);
+        if (els.axleError) {
+            els.axleError.textContent = message || AXLE_MESSAGES.serverError;
+            els.axleError.hidden = false;
+        }
+    }
+
+    function showAxleEmpty(requestId, warningMessage) {
+        if (requestId !== state.axleRequestId) {
+            return;
+        }
+
+        if (els.axleLoader) {
+            els.axleLoader.hidden = true;
+        }
+        if (els.axleContent) {
+            els.axleContent.hidden = true;
+        }
+        if (els.axleError) {
+            els.axleError.hidden = true;
+            els.axleError.textContent = '';
+        }
+        setAxleWarning(warningMessage);
+        if (els.axleEmpty) {
+            els.axleEmpty.textContent = AXLE_MESSAGES.empty;
+            els.axleEmpty.hidden = false;
+        }
+    }
+
+    function setAxleWarning(message) {
+        if (!els.axleIncomplete) {
+            return;
+        }
+
+        if (message) {
+            els.axleIncomplete.textContent = message;
+            els.axleIncomplete.hidden = false;
+        } else {
+            els.axleIncomplete.textContent = '';
+            els.axleIncomplete.hidden = true;
+        }
+    }
+
+    function parseExpectedAxleCount(value) {
+        if (value === null || value === undefined || value === '') {
+            return null;
+        }
+
+        const number = Number(value);
+        return Number.isFinite(number) && number >= 0 ? Math.floor(number) : null;
+    }
+
+    function sortAxleRows(axles) {
+        return axles.slice().map(function (axle, index) {
+            return { axle: axle, index: index };
+        }).sort(function (a, b) {
+            const aIndex = Number(a.axle.axleIndex);
+            const bIndex = Number(b.axle.axleIndex);
+            const av = Number.isFinite(aIndex) ? aIndex : Number.MAX_SAFE_INTEGER;
+            const bv = Number.isFinite(bIndex) ? bIndex : Number.MAX_SAFE_INTEGER;
+            return av - bv || a.index - b.index;
+        }).map(function (entry) {
+            return entry.axle;
+        });
+    }
+
+    function renderAxleRows(axles) {
+        if (!els.axleRows) {
+            return;
+        }
+
+        els.axleRows.innerHTML = axles.map(function (axle) {
+            const overweight = axle.isOverweight === true;
+            const notOverweight = axle.isOverweight === false;
+            const overweightText = overweight
+                ? 'بله'
+                : notOverweight
+                    ? 'خیر'
+                    : '—';
+            const overweightHtml = overweight
+                ? '<span class="axle-overweight-badge">بله</span>'
+                : escapeHtml(overweightText);
+
+            return '<tr' + (overweight ? ' class="axle-row-overweight" data-overweight="true"' : '') + '>' +
+                '<td class="num">' + formatInt(axle.axleIndex) + '</td>' +
+                '<td class="num">' + formatAxleNumber(axle.weight) + '</td>' +
+                '<td class="num">' + formatAxleNumber(axle.timeMs) + '</td>' +
+                '<td class="num">' + formatAxleNumber(axle.distance) + '</td>' +
+                '<td class="num">' + formatAxleNumber(axle.lengthToNext) + '</td>' +
+                '<td class="num axle-overweight-cell">' + overweightHtml + '</td>' +
+                '</tr>';
+        }).join('');
+    }
+
+    function formatAxleMeta(plate, vehicleId, expectedCount, displayedCount, loaded) {
+        const expectedText = !loaded
+            ? 'در حال دریافت...'
+            : expectedCount === null
+                ? 'ثبت‌نشده'
+                : formatInt(expectedCount);
+        const parts = [
+            'پلاک: ' + (plate || '—'),
+            'شناسه خودرو: ' + formatInt(vehicleId),
+            'تعداد محورهای مورد انتظار: ' + expectedText
+        ];
+        if (loaded) {
+            parts.push('تعداد محورهای نمایش‌داده‌شده: ' + formatInt(displayedCount || 0));
+        }
+        return parts.join(' • ');
+    }
+
+    function resetAxleContent() {
+        if (els.axleLoader) {
+            els.axleLoader.hidden = true;
+        }
+        if (els.axleError) {
+            els.axleError.hidden = true;
+            els.axleError.textContent = '';
+        }
+        if (els.axleEmpty) {
+            els.axleEmpty.hidden = true;
+            els.axleEmpty.textContent = AXLE_MESSAGES.empty;
+        }
+        setAxleWarning(null);
+        if (els.axleContent) {
+            els.axleContent.hidden = true;
+        }
+        if (els.axleRows) {
+            els.axleRows.innerHTML = '';
+        }
+        setText(els.axleMeta, '');
+    }
+
+    function closeVehicleAxles(skipFocusRestore) {
+        state.axleRequestId++;
+        cancelAxleRequest();
+        resetAxleContent();
+
+        if (els.axleLoader) {
+            els.axleLoader.hidden = true;
+        }
+
+        if (els.axleModal) {
+            els.axleModal.hidden = true;
+        }
+
+        syncBodyModalOpen();
+
+        const lastFocus = state.axleLastFocus;
+        state.axleLastFocus = null;
+        if (skipFocusRestore !== true && lastFocus && typeof lastFocus.focus === 'function') {
+            try {
+                lastFocus.focus();
+            } catch (ignored) {
+                /* the row may have been re-rendered while the modal was open */
+            }
+        }
+    }
+
+    function cancelAxleRequest() {
+        if (state.axleAbort) {
+            try {
+                state.axleAbort.abort();
+            } catch (ignored) {
+                /* noop */
+            }
+            state.axleAbort = null;
+        }
+    }
+
+    function syncBodyModalOpen() {
+        const imageOpen = !!(els.imageModal && !els.imageModal.hidden);
+        const axleOpen = !!(els.axleModal && !els.axleModal.hidden);
+        document.body.classList.toggle('image-modal-open', imageOpen || axleOpen);
+    }
+
     /* -------------------------------------------------------------- helpers */
+
+    function normalizeSortKey(value) {
+        if (typeof value !== 'string') {
+            return null;
+        }
+        return SORT_KEYS[value.trim().toLowerCase()] || null;
+    }
+
+    function parsePositiveInt(value) {
+        const number = Number(value);
+        return Number.isInteger(number) && number > 0 ? number : 0;
+    }
+
+    function parseNonNegativeInt(value) {
+        const number = Number(value);
+        return Number.isFinite(number) && number >= 0 ? Math.floor(number) : 0;
+    }
 
     function formatInt(value) {
         if (value === null || value === undefined || Number.isNaN(Number(value))) {
@@ -1065,6 +1696,21 @@
 
         return Number(value).toLocaleString('fa-IR', {
             maximumFractionDigits: digits
+        });
+    }
+
+    function formatAxleNumber(value) {
+        if (value === null || value === undefined || value === '') {
+            return '—';
+        }
+
+        const number = Number(value);
+        if (!Number.isFinite(number)) {
+            return '—';
+        }
+
+        return number.toLocaleString('fa-IR', {
+            maximumFractionDigits: 6
         });
     }
 

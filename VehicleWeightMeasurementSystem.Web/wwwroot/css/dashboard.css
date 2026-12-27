@@ -1,0 +1,307 @@
+/* ------------------------------------------------ dashboard pagination */
+
+.dashboard-alert {
+    margin: 0;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    line-height: 1.8;
+}
+
+.dashboard-alert[hidden] {
+    display: none;
+}
+
+.dashboard-alert.warn {
+    background: var(--alert-warn-bg);
+    border-color: var(--alert-warn-border);
+    color: var(--alert-warn-fg);
+}
+
+.dashboard-alert.error {
+    background: var(--alert-error-bg);
+    border-color: var(--alert-error-border);
+    color: var(--alert-error-fg);
+}
+
+.table-wrap {
+    transition: opacity .15s ease;
+}
+
+.table-wrap.is-loading {
+    opacity: .62;
+    cursor: progress;
+}
+
+.dashboard-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--panel-footer-bg-strong);
+}
+
+.pager-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.summary-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 12px;
+    border: 1px solid var(--border-2);
+    border-radius: 999px;
+    background: var(--summary-bg);
+    color: var(--summary-fg);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.page-size-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.page-size-label select {
+    width: auto;
+    padding: 7px 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+}
+
+.pager-buttons {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.pager-btn {
+    padding: 7px 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    white-space: nowrap;
+}
+
+.page-info {
+    min-width: 112px;
+    padding: 0 4px;
+    color: var(--table-header-fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------ axle action column */
+
+.data-grid thead th.axle-header {
+    cursor: default;
+    text-align: center;
+}
+
+.data-grid thead th.axle-header::after {
+    content: none;
+}
+
+.data-grid thead th.axle-header:hover {
+    color: var(--table-header-fg);
+    background: var(--table-header-bg);
+}
+
+.data-grid td.axle-cell {
+    text-align: center;
+}
+
+.btn-axle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border: 1px solid var(--image-btn-border);
+    border-radius: 8px;
+    background: var(--image-btn-bg);
+    color: var(--image-btn-fg);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+.btn-axle:hover {
+    background: var(--image-btn-bg-hover);
+    border-color: var(--image-btn-border-hover);
+}
+
+.btn-axle:active {
+    transform: translateY(1px);
+}
+
+.btn-axle:focus-visible {
+    outline: 2px solid var(--accent-2);
+    outline-offset: 2px;
+}
+
+/* ----------------------------------------------------------- axle modal */
+
+.axle-modal .image-modal-dialog {
+    width: min(920px, 100%);
+}
+
+.axle-modal-body {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 260px;
+    padding: 18px;
+    overflow: auto;
+}
+
+.axle-modal-body .image-modal-loader {
+    margin: 34px auto;
+}
+
+.axle-modal-body .image-modal-message {
+    margin: 24px auto;
+}
+
+.axle-modal .image-modal-meta {
+    line-height: 1.9;
+}
+
+.axle-content[hidden] {
+    display: none;
+}
+
+.axle-incomplete-note {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--alert-warn-border);
+    border-radius: 10px;
+    background: var(--alert-warn-bg);
+    color: var(--alert-warn-fg);
+    font-size: 12.5px;
+    line-height: 1.8;
+    text-align: center;
+}
+
+.axle-incomplete-note[hidden] {
+    display: none;
+}
+
+.axle-table-wrap {
+    width: 100%;
+    max-height: calc(100vh - 280px);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel);
+    scrollbar-color: var(--border-2) transparent;
+}
+
+.axle-table {
+    width: 100%;
+    min-width: 620px;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.axle-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-2);
+    background: var(--table-header-bg);
+    color: var(--table-header-fg);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.axle-table tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-soft);
+    color: var(--text-num);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.axle-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.axle-table tbody tr:nth-child(even) {
+    background: var(--row-stripe);
+}
+
+.axle-table tbody tr.axle-row-overweight {
+    background: var(--row-weight-bg);
+}
+
+.axle-table tbody tr.axle-row-overweight td:first-child {
+    box-shadow: inset -4px 0 0 var(--orange);
+}
+
+.axle-overweight-cell {
+    text-align: center;
+}
+
+.axle-overweight-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 42px;
+    padding: 3px 9px;
+    border: 1px solid var(--badge-weight-border);
+    border-radius: 999px;
+    background: var(--badge-weight-bg);
+    color: var(--badge-weight-fg);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+    .dashboard-pager {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .pager-meta,
+    .pager-buttons {
+        justify-content: center;
+    }
+
+    .summary-badge {
+        white-space: normal;
+        text-align: center;
+    }
+
+    .axle-modal-body {
+        padding: 12px;
+    }
+
+    .axle-table-wrap {
+        max-height: calc(100vh - 230px);
+    }
+}

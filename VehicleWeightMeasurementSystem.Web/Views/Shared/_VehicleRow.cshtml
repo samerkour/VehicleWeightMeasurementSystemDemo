@@ -11,11 +11,18 @@
 
     var maxAxle = Model.MaxAxleWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
     var axleTitle = $"حداکثر وزن محور: {maxAxle} kg | محور اضافه‌بار: {Model.OverweightAxleCount}";
+    var plateDisplay = string.IsNullOrWhiteSpace(Model.PlateNumber)
+        ? "—"
+        : PersianPlateHelper.NormalizeDisplay(Model.PlateNumber);
+    if (string.IsNullOrWhiteSpace(plateDisplay))
+    {
+        plateDisplay = "—";
+    }
 }
 
 <tr class="@rowClass" data-id="@Model.Id">
     <td class="nowrap">@Model.Timestamp.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
-    <td class="plate">@(string.IsNullOrWhiteSpace(Model.PlateNumber) ? "—" : Model.PlateNumber)</td>
+    <td class="plate">@plateDisplay</td>
     <td class="num">@(Model.Speed?.ToString("0.#", CultureInfo.InvariantCulture) ?? "—")</td>
     <td class="num">@(Model.GrossWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>
     <td class="num">@(Model.StandardWeight?.ToString("N0", CultureInfo.InvariantCulture) ?? "—")</td>
@@ -35,6 +42,13 @@
         {
             <span class="badge badge-ok">سالم</span>
         }
+    </td>
+    <td class="axle-cell">
+        <button type="button"
+                class="btn-axle"
+                data-vehicle-id="@Model.Id"
+                data-plate="@plateDisplay"
+                aria-label="جزئیات محورهای خودرو">جزئیات محورها</button>
     </td>
     <td class="image-cell">
         <button type="button"

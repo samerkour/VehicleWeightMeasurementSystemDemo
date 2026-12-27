@@ -34,9 +34,48 @@
             "no-credentials" => "رمز دوربین را با User Secrets یا متغیر محیطی Camera__Password تنظیم کنید.",
             _ => string.Empty
         };
+
+    var pageSizes = Model.AllowedPageSizes.Count > 0
+        ? Model.AllowedPageSizes
+        : new[] { 25, 50, 100 };
+    var currentPage = Math.Max(1, Model.PageNumber);
+    var pageSize = Math.Max(1, Model.PageSize);
+    var displayedTotalPages = Math.Max(1, Model.TotalPages);
+    var firstItem = Model.Rows.Count == 0 ? 0 : ((currentPage - 1) * pageSize) + 1;
+    var lastItem = Model.Rows.Count == 0 ? 0 : firstItem + Model.Rows.Count - 1;
+    var firstItemText = PersianDateHelper.ToPersianDigits(firstItem.ToString("N0", CultureInfo.InvariantCulture));
+    var lastItemText = PersianDateHelper.ToPersianDigits(lastItem.ToString("N0", CultureInfo.InvariantCulture));
+    var totalCountText = PersianDateHelper.ToPersianDigits(Model.TotalCount.ToString("N0", CultureInfo.InvariantCulture));
+    var dayTotalText = PersianDateHelper.ToPersianDigits(Model.DayTotalCount.ToString("N0", CultureInfo.InvariantCulture));
+    var daySpeedText = PersianDateHelper.ToPersianDigits(Model.DaySpeedViolationCount.ToString("N0", CultureInfo.InvariantCulture));
+    var dayWeightText = PersianDateHelper.ToPersianDigits(Model.DayWeightViolationCount.ToString("N0", CultureInfo.InvariantCulture));
+    var pageNumberText = PersianDateHelper.ToPersianDigits(currentPage.ToString("N0", CultureInfo.InvariantCulture));
+    var totalPagesText = PersianDateHelper.ToPersianDigits(displayedTotalPages.ToString("N0", CultureInfo.InvariantCulture));
+    var visibleCountText = PersianDateHelper.ToPersianDigits(Model.Rows.Count.ToString("N0", CultureInfo.InvariantCulture));
+    var summaryText = Model.TotalCount == 0
+        ? (Model.DayTotalCount == 0
+            ? "رکوردی برای امروز ثبت نشده است"
+            : "هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد")
+        : $"نمایش {firstItemText} تا {lastItemText} از {totalCountText} رکورد"
+            + (Model.TotalCount != Model.DayTotalCount ? $" (کل امروز: {dayTotalText})" : string.Empty);
+    var emptyTableMessage = Model.LoadWarning is not null
+        ? "دریافت رکوردهای امروز انجام نشد."
+        : Model.DayTotalCount == 0
+            ? "رکوردی برای امروز ثبت نشده است."
+            : "هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد.";
 }
 
-<main class="dashboard">
+<main class="dashboard"
+      id="dashboardPage"
+      data-page="@currentPage"
+      data-page-size="@pageSize"
+      data-total-count="@Model.TotalCount"
+      data-day-total="@Model.DayTotalCount"
+      data-day-speed="@Model.DaySpeedViolationCount"
+      data-day-weight="@Model.DayWeightViolationCount"
+      data-total-pages="@Model.TotalPages"
+      data-sort="@Model.Sort"
+      data-sort-dir="@Model.SortDir">
     <header class="topbar">
         <div class="brand">
             <div class="brand-mark" aria-hidden="true">⚖</div>
@@ -66,21 +105,21 @@
         <div><span class="muted">آخرین به‌روزرسانی:</span> <strong id="lastUpdate">—</strong></div>
         <div><span class="muted">آخرین رکورد:</span> <strong id="lastVehicle">—</strong></div>
         <div><span class="muted">دوره پایش:</span> <strong id="pollInterval">۵ ثانیه</strong></div>
-        <div><span class="muted">رکوردهای نمایش‌داده‌شده:</span> <strong id="visibleCount">@Model.Rows.Count</strong></div>
+        <div><span class="muted">رکوردهای این صفحه:</span> <strong id="visibleCount">@visibleCountText</strong></div>
     </section>
 
-    <section class="stats-row" aria-label="آمار تخلفات">
+    <section class="stats-row" aria-label="آمار تخلفات امروز">
         <div class="stat">
-            <span id="statTotal">@Model.Rows.Count</span>
-            <label>رکوردهای اخیر</label>
+            <span id="statTotal">@dayTotalText</span>
+            <label>کل رکوردهای امروز</label>
         </div>
         <div class="stat stat-speed">
-            <span id="statSpeed">۰</span>
-            <label>تخلف سرعت</label>
+            <span id="statSpeed">@daySpeedText</span>
+            <label>تخلف سرعت امروز</label>
         </div>
         <div class="stat stat-weight">
-            <span id="statWeight">۰</span>
-            <label>تخلف وزن</label>
+            <span id="statWeight">@dayWeightText</span>
+            <label>تخلف وزن امروز</label>
         </div>
     </section>
 
@@ -88,8 +127,8 @@
         <section class="panel vehicles-panel">
             <div class="panel-header">
                 <div>
-                    <h2>جدول زنده عبورها</h2>
-                    <p class="panel-subtitle">جدیدترین رکوردها ابتدا نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
+                    <h2>جدول امروز عبورها</h2>
+                    <p class="panel-subtitle">همه رکوردهای امروز به‌صورت صفحه‌بندی‌شده از سرور نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
                 </div>
                 <div class="toolbar">
                     <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
@@ -116,7 +155,13 @@
                 </div>
             </div>
 
-            <div class="table-wrap">
+            @if (!string.IsNullOrWhiteSpace(Model.LoadWarning))
+            {
+                <div class="dashboard-alert warn" role="status">@Model.LoadWarning</div>
+            }
+            <div id="dashboardError" class="dashboard-alert error" role="alert" hidden></div>
+
+            <div class="table-wrap" id="dashboardTableWrap" aria-busy="false">
                 <table class="data-grid">
                     <thead>
                         <tr>
@@ -129,6 +174,7 @@
                             <th data-sort="axleCount" scope="col">تعداد محور</th>
                             <th data-sort="crimeCodes" scope="col">کدهای تخلف</th>
                             <th data-sort="violation" scope="col">وضعیت تخلف</th>
+                            <th scope="col" class="axle-header">محورها</th>
                             <th scope="col" class="image-header">تصویر خودرو</th>
                         </tr>
                     </thead>
@@ -136,7 +182,7 @@
                         @if (Model.Rows.Count == 0)
                         {
                             <tr class="empty-row">
-                                <td colspan="10">در انتظار دریافت داده از پایگاه داده...</td>
+                                <td colspan="11">@emptyTableMessage</td>
                             </tr>
                         }
                         else
@@ -148,6 +194,29 @@
                         }
                     </tbody>
                 </table>
+            </div>
+
+            <div class="dashboard-pager" aria-label="صفحه‌بندی رکوردهای امروز">
+                <div class="pager-meta">
+                    <span id="dashboardSummary" class="summary-badge" aria-live="polite">@summaryText</span>
+                    <label class="page-size-label" for="pageSize">
+                        تعداد در صفحه
+                        <select id="pageSize" name="pageSize">
+                            @foreach (var size in pageSizes)
+                            {
+                                var sizeText = PersianDateHelper.ToPersianDigits(size.ToString(CultureInfo.InvariantCulture));
+                                <option value="@size" selected="@(size == pageSize)">@sizeText</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                <div class="pager-buttons" role="group" aria-label="کنترل صفحه‌بندی">
+                    <button type="button" class="btn pager-btn" id="firstPage" disabled="@(currentPage <= 1)">|« اولین</button>
+                    <button type="button" class="btn pager-btn" id="prevPage" disabled="@(currentPage <= 1)">« قبلی</button>
+                    <span id="pageInfo" class="page-info" aria-live="polite">صفحه @pageNumberText از @totalPagesText</span>
+                    <button type="button" class="btn pager-btn" id="nextPage" disabled="@(currentPage >= displayedTotalPages || Model.TotalPages == 0)">بعدی »</button>
+                    <button type="button" class="btn pager-btn" id="lastPage" disabled="@(currentPage >= displayedTotalPages || Model.TotalPages == 0)">آخرین »|</button>
+                </div>
             </div>
 
             <div class="panel-footer">
@@ -209,6 +278,45 @@
         </div>
     </div>
 
+    <div id="vehicleAxleModal" class="image-modal axle-modal" hidden>
+        <div class="image-modal-backdrop" data-axle-close></div>
+        <div class="image-modal-dialog axle-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="vehicleAxleTitle" tabindex="-1">
+            <div class="image-modal-header">
+                <div>
+                    <h2 id="vehicleAxleTitle">جزئیات محورها</h2>
+                    <p id="vehicleAxleMeta" class="image-modal-meta"></p>
+                </div>
+                <button type="button" id="vehicleAxleClose" class="image-modal-close" aria-label="بستن جزئیات محورها">×</button>
+            </div>
+            <div class="image-modal-body axle-modal-body">
+                <div id="vehicleAxleLoader" class="image-modal-loader" role="status" aria-live="polite" hidden>
+                    <div class="spinner" aria-hidden="true"></div>
+                    <p>در حال دریافت اطلاعات محورها...</p>
+                </div>
+                <div id="vehicleAxleError" class="image-modal-message" role="alert" hidden></div>
+                <div id="vehicleAxleEmpty" class="image-modal-message" role="status" hidden>اطلاعات محوری برای این خودرو ثبت نشده است.</div>
+                <div id="vehicleAxleIncomplete" class="axle-incomplete-note" role="status" hidden></div>
+                <div id="vehicleAxleContent" class="axle-content" hidden>
+                    <div class="axle-table-wrap">
+                        <table class="axle-table" aria-label="جدول جزئیات محورها">
+                            <thead>
+                                <tr>
+                                    <th scope="col">شماره محور</th>
+                                    <th scope="col">وزن</th>
+                                    <th scope="col">زمان (میلی‌ثانیه)</th>
+                                    <th scope="col">فاصله</th>
+                                    <th scope="col">طول تا محور بعدی</th>
+                                    <th scope="col">اضافه‌وزن</th>
+                                </tr>
+                            </thead>
+                            <tbody id="vehicleAxleRows"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <footer class="footer">
         <span>Vehicle Weight Measurement System — Monitoring</span>
         <span>© 2026 Farasoo Towzin. All Rights Reserved.</span>
@@ -220,6 +328,7 @@
 
 @section Styles {
     <link rel="stylesheet" href="~/css/vehicle-image-viewer.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
 }
 
 @section Scripts {

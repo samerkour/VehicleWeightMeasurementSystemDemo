@@ -605,7 +605,7 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
         return Expression.Lambda<Func<VehicleRecord, bool>>(body, parameter);
     }
 
-    private static Expression<Func<VehicleRecord, bool>> BuildViolationPredicate(
+    internal static Expression<Func<VehicleRecord, bool>> BuildViolationPredicate(
         ViolationStatusFilter status,
         string speedToken,
         string weightToken)
