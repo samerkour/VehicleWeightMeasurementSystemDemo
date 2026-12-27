@@ -39,9 +39,11 @@ namespace VehicleWeightMeasurementSystemDemo
         public VehicleReportForm(SqlRepository repo, IPlateRecognitionService plateService)
         {
             InitializeComponent();
-            grpFilters.BringToFront();
-            _pager.BringToFront();
-            dgvVehicles.SendToBack();
+            // With Dock.Fill the grid must be first in the docking z-order so the
+            // docked top filters and bottom pager reserve their space before the
+            // grid fills the remaining area. This also keeps the grid's horizontal
+            // and vertical scrollbars above the pager instead of hidden behind it.
+            dgvVehicles.BringToFront();
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _plateService = plateService ?? throw new ArgumentNullException(nameof(plateService));
 
@@ -85,6 +87,8 @@ namespace VehicleWeightMeasurementSystemDemo
         {
             dgvVehicles.AutoGenerateColumns = false;
             dgvVehicles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            dgvVehicles.Dock = DockStyle.Fill;
+            dgvVehicles.ScrollBars = ScrollBars.Both;
             dgvVehicles.RightToLeft = RightToLeft.Yes;
             dgvVehicles.Columns.Clear();
 
@@ -741,7 +745,7 @@ namespace VehicleWeightMeasurementSystemDemo
 
                         using (var wb = new XLWorkbook())
                         {
-                            var ws = wb.Worksheets.Add(dt, "خودروها");
+                            var ws = CreateExportWorksheet(wb, dt);
 
                             List<Bitmap?>? plateImages = null;
 
@@ -922,7 +926,7 @@ namespace VehicleWeightMeasurementSystemDemo
             var dt = new DataTable();
             dt.Columns.Add("ردیف");
             dt.Columns.Add("تصویر پلاک");
-            dt.Columns.Add("شماره پلاک");
+            dt.Columns.Add("شماره پلاک", typeof(string));
             dt.Columns.Add("سرعت");
             dt.Columns.Add("خط");
             dt.Columns.Add("تعداد محور");
@@ -949,7 +953,7 @@ namespace VehicleWeightMeasurementSystemDemo
                 dt.Rows.Add(
                     v.Id,
                     "",
-                    IranianPlateHelper.NormalizeStoredPlateForDisplay(v.PlateNumber),
+                    v.PlateNumber ?? string.Empty,
                     v.Speed,
                     v.LineName,
                     v.AxleCount,
@@ -974,6 +978,33 @@ namespace VehicleWeightMeasurementSystemDemo
             }
 
             return dt;
+        }
+
+        /// <summary>
+        /// Adds the export table to the workbook and forces the PlateNumber
+        /// column to be written as text. The cell values are the exact raw
+        /// database strings from <see cref="ToDataTable"/> (no display
+        /// normalization, digit conversion or section swapping).
+        /// </summary>
+        internal static IXLWorksheet CreateExportWorksheet(XLWorkbook workbook, DataTable table)
+        {
+            ArgumentNullException.ThrowIfNull(workbook);
+            ArgumentNullException.ThrowIfNull(table);
+
+            var worksheet = workbook.Worksheets.Add(table, "خودروها");
+            DataColumn plateColumn = table.Columns["شماره پلاک"]
+                ?? throw new InvalidOperationException("ستون شماره پلاک در جدول خروجی یافت نشد.");
+            int plateColumnNumber = plateColumn.Ordinal + 1;
+
+            worksheet.Column(plateColumnNumber).Style.NumberFormat.Format = "@";
+            for (int rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+            {
+                var cell = worksheet.Cell(rowIndex + 2, plateColumnNumber);
+                cell.Style.NumberFormat.Format = "@";
+                cell.Value = table.Rows[rowIndex][plateColumn] as string ?? string.Empty;
+            }
+
+            return worksheet;
         }
 
         private async void GoToPage(int page)

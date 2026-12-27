@@ -294,7 +294,6 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.AllowUserToResizeRows = false;
             dataGridViewCellStyle1.BackColor = Color.FromArgb(248, 249, 251);
             dgvVehicles.AlternatingRowsDefaultCellStyle = dataGridViewCellStyle1;
-            dgvVehicles.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             dgvVehicles.BackgroundColor = Color.White;
             dgvVehicles.BorderStyle = BorderStyle.None;
             dataGridViewCellStyle2.Alignment = DataGridViewContentAlignment.MiddleRight;
@@ -317,6 +316,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dataGridViewCellStyle3.SelectionForeColor = Color.White;
             dataGridViewCellStyle3.WrapMode = DataGridViewTriState.False;
             dgvVehicles.DefaultCellStyle = dataGridViewCellStyle3;
+            dgvVehicles.Dock = DockStyle.Fill;
             dgvVehicles.EnableHeadersVisualStyles = false;
             dgvVehicles.GridColor = Color.FromArgb(220, 220, 220);
             dgvVehicles.Location = new Point(15, 390);
@@ -328,6 +328,7 @@ namespace VehicleWeightMeasurementSystemDemo
             dgvVehicles.RowHeadersVisible = false;
             dgvVehicles.RowHeadersWidth = 51;
             dgvVehicles.RowTemplate.Height = 32;
+            dgvVehicles.ScrollBars = ScrollBars.Both;
             dgvVehicles.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             dgvVehicles.Size = new Size(1234, 418);
             dgvVehicles.TabIndex = 1;

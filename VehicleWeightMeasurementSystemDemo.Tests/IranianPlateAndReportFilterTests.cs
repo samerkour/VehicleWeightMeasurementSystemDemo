@@ -1091,7 +1091,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
                         AxleCount = 2
                     }
                 });
-                Assert.Equal("۴۴ ایران ۳۶۲ ص ۵۸", exportTable.Rows[0]["شماره پلاک"]);
+                Assert.Equal("\u200F۵۸ ایران ۳۶۲ ص ۴۴", exportTable.Rows[0]["شماره پلاک"]);
 
                 // Display formatting never changes the stored database value.
                 using (var verifyContext = new AppDbContext(options))

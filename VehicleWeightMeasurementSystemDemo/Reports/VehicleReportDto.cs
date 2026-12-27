@@ -15,9 +15,9 @@ namespace VehicleWeightMeasurementSystemDemo.Reports
         public string PlateNumber { get; set; }
 
         /// <summary>
-        /// Normalized plate text for UI/export display only. The original
+        /// Normalized plate text for UI display only. The original
         /// <see cref="PlateNumber"/> value is kept untouched for filtering,
-        /// sorting, pagination and database operations.
+        /// sorting, pagination, database operations and Excel export.
         /// </summary>
         public string PlateNumberDisplay =>
             IranianPlateHelper.NormalizeStoredPlateForDisplay(PlateNumber);
