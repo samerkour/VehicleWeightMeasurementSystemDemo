@@ -63,9 +63,159 @@ public class SendQueueRetryTests(ITestOutputHelper output)
 
             var row = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
             Assert.True(row.Abandoned, "TerminalAbandoned must be set");
-            Assert.True(row.Sent, "abandoned record must leave the pending queue (TerminalSent)");
+            Assert.False(row.Sent, "an abandoned/failed record must never be marked successfully sent");
             Assert.Equal(MaxAttempts, row.Attempts);
             Assert.Equal("abandoned after 3 attempts", row.LastError);
+        }
+        finally
+        {
+            await ctx.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TransientFailure_PreservesRetryBudget_AndKeepsRecordPending()
+    {
+        var ctx = await TestData.CreateAsync(output);
+        if (ctx is null)
+            return;
+
+        try
+        {
+            var queue = ctx.Queue;
+            Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+
+            // A timeout/network failure must not consume the retry budget or abandon the record.
+            Assert.True(await queue.RecordRetryableFailureAsync(
+                ctx.PoisonPhotoId, "[SendImage] transient network failure", default));
+
+            var row = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
+            Assert.False(row.Abandoned);
+            Assert.False(row.Sent);
+            Assert.Equal(0, row.Attempts);
+            Assert.NotNull(row.LastAttemptAt);
+            Assert.Contains("transient", row.LastError, StringComparison.OrdinalIgnoreCase);
+
+            // Still pending after the backoff window even with a single allowed attempt.
+            var pending = await queue.GetPendingTtoBatchAsync(50, 1, NoBackoff, default, ctx.LineId);
+            Assert.Contains(pending, p => p.PhotoId == ctx.PoisonPhotoId);
+
+            // Backoff still defers an immediate retry.
+            var deferred = await queue.GetPendingTtoBatchAsync(
+                50, MaxAttempts, TimeSpan.FromHours(1), default, ctx.LineId);
+            Assert.DoesNotContain(deferred, p => p.PhotoId == ctx.PoisonPhotoId);
+        }
+        finally
+        {
+            await ctx.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TransientFailures_ExceedingMaxAttempts_StillAllowRecovery()
+    {
+        var ctx = await TestData.CreateAsync(output);
+        if (ctx is null)
+            return;
+
+        try
+        {
+            var queue = ctx.Queue;
+
+            // More transient failures than MaxAttempts must never burn the budget or abandon.
+            for (var i = 0; i < MaxAttempts + 2; i++)
+            {
+                Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+                Assert.True(await queue.RecordRetryableFailureAsync(
+                    ctx.PoisonPhotoId, $"[SendImage] transport failure #{i}", default));
+
+                var afterFailure = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
+                Assert.False(afterFailure.Abandoned);
+                Assert.False(afterFailure.Sent);
+                Assert.Equal(0, afterFailure.Attempts);
+            }
+
+            var pending = await queue.GetPendingTtoBatchAsync(50, MaxAttempts, NoBackoff, default, ctx.LineId);
+            Assert.Contains(pending, p => p.PhotoId == ctx.PoisonPhotoId);
+
+            // Once the network recovers, the same record can be claimed and marked sent.
+            Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+            Assert.True(await queue.TryMarkTerminalSentAsync(ctx.PoisonPhotoId, DateTime.Now, default));
+
+            var recovered = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
+            Assert.True(recovered.Sent);
+            Assert.False(recovered.Abandoned);
+
+            // Duplicate prevention: a sent record can never be claimed or marked sent twice.
+            Assert.Equal(0, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+            Assert.False(await queue.TryMarkTerminalSentAsync(ctx.PoisonPhotoId, DateTime.Now.AddMinutes(1), default));
+            var afterSent = await queue.GetPendingTtoBatchAsync(50, MaxAttempts, NoBackoff, default, ctx.LineId);
+            Assert.DoesNotContain(afterSent, p => p.PhotoId == ctx.PoisonPhotoId);
+        }
+        finally
+        {
+            await ctx.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task PermanentFailure_AbandonsOnlyThatRecord_AndHealthyRecordContinues()
+    {
+        var ctx = await TestData.CreateAsync(output);
+        if (ctx is null)
+            return;
+
+        try
+        {
+            var queue = ctx.Queue;
+            Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+            Assert.True(await queue.AbandonAfterMaxRetriesAsync(
+                ctx.PoisonPhotoId, "[SendImage] رد قطعی — شناسه ارجاع نامعتبر (1013)", default));
+
+            var failed = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
+            Assert.True(failed.Abandoned);
+            Assert.False(failed.Sent);
+            Assert.Equal(1, failed.Attempts);
+
+            // The healthy sibling is still claimable and can be sent normally.
+            var pending = await queue.GetPendingTtoBatchAsync(50, MaxAttempts, NoBackoff, default, ctx.LineId);
+            Assert.DoesNotContain(pending, p => p.PhotoId == ctx.PoisonPhotoId);
+            Assert.Contains(pending, p => p.PhotoId == ctx.HealthyPhotoId);
+
+            Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.HealthyPhotoId, MaxAttempts, default));
+            Assert.True(await queue.TryMarkTerminalSentAsync(ctx.HealthyPhotoId, DateTime.Now, default));
+
+            var healthy = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.HealthyPhotoId);
+            Assert.True(healthy.Sent);
+            Assert.False(healthy.Abandoned);
+        }
+        finally
+        {
+            await ctx.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AbandonedRecord_IsNotMarkedSent_AndCannotBeClaimedAgain()
+    {
+        var ctx = await TestData.CreateAsync(output);
+        if (ctx is null)
+            return;
+
+        try
+        {
+            var queue = ctx.Queue;
+            Assert.Equal(1, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+            Assert.True(await queue.AbandonAfterMaxRetriesAsync(
+                ctx.PoisonPhotoId, "[SendImage] permanent rejection", default));
+
+            var row = await TestData.ReadStateAsync(ctx.ConnectionString, ctx.PoisonPhotoId);
+            Assert.True(row.Abandoned);
+            Assert.False(row.Sent, "TerminalSent requires confirmed RMTO success");
+            Assert.Equal("[SendImage] permanent rejection", row.LastError);
+
+            Assert.Equal(0, await queue.TryBeginAttemptAsync(ctx.PoisonPhotoId, MaxAttempts, default));
+            Assert.False(await queue.TryMarkTerminalSentAsync(ctx.PoisonPhotoId, DateTime.Now, default));
         }
         finally
         {

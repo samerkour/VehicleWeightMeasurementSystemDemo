@@ -15,6 +15,17 @@ public static class RahdariResponseInterpreter
 
     public static RahdariResultExplanation ExplainException(Exception ex, string? operation = null)
     {
+        if (ex is Services.RahdariSendException { ItsErrorCode: { } sendCode } sendException)
+        {
+            var explainedCode = ExplainValidationCode(sendCode);
+            return explainedCode with
+            {
+                Summary = sendException.Message,
+                TechnicalDetail = sendException.ToString(),
+                Operation = operation ?? explainedCode.Operation
+            };
+        }
+
         if (ex is HttpRequestException http && TryExtractSoapBody(http.Message, out var body))
             return ExplainSoapFault(body, operation);
 

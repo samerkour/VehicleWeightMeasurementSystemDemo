@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using RmtoSync.Configuration;
 using RmtoSync.Data;
+using RmtoSync.Its;
 using RmtoSync.Models;
 using RmtoSync.Services;
 using Xunit;
@@ -258,7 +259,24 @@ public sealed class BatchRecoveryTests
 
     // ── Helpers ───────────────────────────────────────────────────────────────────────
 
-    private static TtoPayload Payload(long reference) => new() { ReferenceNo = reference };
+    private static TtoPayload Payload(long reference) => new()
+    {
+        ReferenceNo = reference,
+        DeviceCode = 16953126,
+        SystemCode = 202,
+        CompanyCode = 207,
+        PassDateTime = DateTime.Now.AddHours(-1),
+        ReceiveDateTime = DateTime.Now.AddHours(-1),
+        LineNumber = 1,
+        VehicleSpeed = 60,
+        AverageSpeed = 60,
+        Allowed = TtoFieldValues.Allowed.Permitted,
+        VehicleClass = TtoFieldValues.VehicleClass.Light,
+        CarClass13 = 1,
+        SpeedType = TtoFieldValues.SpeedType.Instant,
+        Reserved7 = "607057",
+        TotalWeight = 0
+    };
 
     private static InquiryInfoResult Inquiry(long reference, long validationCode) =>
         new(ReferenceNo: reference, ValidationCode: validationCode, PassInfoId: 0, DeviceCode: 0, CompanyCode: 0, PackId: 0);

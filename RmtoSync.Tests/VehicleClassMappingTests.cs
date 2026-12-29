@@ -268,6 +268,16 @@ public sealed class VehicleClassMappingTests
                 : string.Empty;
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
 
+            if (action == "Login")
+            {
+                return XmlResponse(
+                    """
+                    <LoginResponse xmlns="http://tempuri.org/">
+                      <LoginResult><Result>TOKEN</Result></LoginResult>
+                    </LoginResponse>
+                    """);
+            }
+
             if (action == "addTTOInfo")
             {
                 SingleBody = body;

@@ -79,21 +79,40 @@ public sealed class CameraPhotoQueueRepository
     }
 
     /// <summary>
-    /// Acknowledges a record that exhausted its retry budget: it leaves the pending queue
-    /// (TerminalSent + TerminalAbandoned) so it can no longer block newer records.
+    /// Marks a record failed/abandoned so it leaves the pending queue without being
+    /// falsely reported as successfully transmitted. TerminalSent stays 0; only an
+    /// authoritative RMTO confirmation may set it.
     /// </summary>
     public async Task<bool> AbandonAfterMaxRetriesAsync(long photoId, string errorMessage, CancellationToken ct)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
-        var now = DateTime.Now;
         var affected = await context.CameraPhotos
             .Where(p => p.Id == photoId && !p.TerminalSent && !p.TerminalAbandoned)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(p => p.TerminalAbandoned, true)
-                    .SetProperty(p => p.TerminalSent, true)
-                    .SetProperty(p => p.TerminalSentAt, now)
                     .SetProperty(p => p.TerminalLastError, errorMessage),
+                ct);
+        return affected > 0;
+    }
+
+    /// <summary>
+    /// Records a transient transport/timeout failure. The record stays pending and the
+    /// claimed attempt is returned to the retry budget, so a network outage cannot
+    /// permanently abandon records that were never rejected by RMTO.
+    /// TerminalLastAttemptAt remains set for the retry backoff window.
+    /// </summary>
+    public async Task<bool> RecordRetryableFailureAsync(long photoId, string errorMessage, CancellationToken ct)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(ct);
+        var affected = await context.CameraPhotos
+            .Where(p => p.Id == photoId && !p.TerminalSent && !p.TerminalAbandoned)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(p => p.TerminalLastError, errorMessage)
+                    .SetProperty(
+                        p => p.TerminalSendAttempts,
+                        p => p.TerminalSendAttempts > 0 ? p.TerminalSendAttempts - 1 : 0),
                 ct);
         return affected > 0;
     }
@@ -107,7 +126,7 @@ public sealed class CameraPhotoQueueRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
         await context.CameraPhotos
-            .Where(p => p.Id == photoId && !p.TerminalSent)
+            .Where(p => p.Id == photoId && !p.TerminalSent && !p.TerminalAbandoned)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(p => p.TerminalTtoRegistered, true)
@@ -127,7 +146,7 @@ public sealed class CameraPhotoQueueRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
         var affected = await context.CameraPhotos
-            .Where(p => p.Id == photoId && !p.TerminalSent)
+            .Where(p => p.Id == photoId && !p.TerminalSent && !p.TerminalAbandoned)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(p => p.TerminalSent, true)
@@ -141,7 +160,7 @@ public sealed class CameraPhotoQueueRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
         await context.CameraPhotos
-            .Where(p => p.Id == photoId && !p.TerminalSent)
+            .Where(p => p.Id == photoId && !p.TerminalSent && !p.TerminalAbandoned)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(p => p.TerminalLastError, errorMessage),
                 ct);
@@ -156,13 +175,10 @@ public sealed class CameraPhotoQueueRepository
     {
         await using var context = await _contextFactory.CreateDbContextAsync(ct);
         var cutoff = DateTime.Now.AddDays(-maxAgeDays);
-        var now = DateTime.Now;
 
         return await context.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE cp
             SET cp.TerminalAbandoned   = 1,
-                cp.TerminalSent        = 1,
-                cp.TerminalSentAt      = {now},
                 cp.TerminalLastError   = {errorMessage}
             FROM dbo.CameraPhotos AS cp
             WHERE cp.TerminalSent = 0
@@ -188,6 +204,7 @@ public sealed class CameraPhotoQueueRepository
         var now = DateTime.Now;
         return await context.CameraPhotos
             .Where(p => !p.TerminalSent
+                && !p.TerminalAbandoned
                 && (p.TerminalImageExpired ?? false) == false
                 && p.TerminalTtoRegistered == true
                 && p.TerminalImageDeadlineAt != null
@@ -197,8 +214,7 @@ public sealed class CameraPhotoQueueRepository
                     .SetProperty(p => p.TerminalImageExpired, true)
                     .SetProperty(p => p.TerminalImageExpiredAt, now)
                     .SetProperty(p => p.TerminalLastError, errorMessage)
-                    .SetProperty(p => p.TerminalSent, true)
-                    .SetProperty(p => p.TerminalSentAt, now),
+                    .SetProperty(p => p.TerminalAbandoned, true),
                 ct);
     }
 
@@ -209,14 +225,14 @@ public sealed class CameraPhotoQueueRepository
         var affected = await context.CameraPhotos
             .Where(p => p.Id == photoId
                 && !p.TerminalSent
+                && !p.TerminalAbandoned
                 && (p.TerminalImageExpired ?? false) == false)
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(p => p.TerminalImageExpired, true)
                     .SetProperty(p => p.TerminalImageExpiredAt, now)
                     .SetProperty(p => p.TerminalLastError, errorMessage)
-                    .SetProperty(p => p.TerminalSent, true)
-                    .SetProperty(p => p.TerminalSentAt, now),
+                    .SetProperty(p => p.TerminalAbandoned, true),
                 ct);
         return affected > 0;
     }

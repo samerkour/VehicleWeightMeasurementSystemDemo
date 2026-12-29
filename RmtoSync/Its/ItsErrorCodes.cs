@@ -168,6 +168,23 @@ public static class ItsErrorCodes
             or AddTto.NullReferenceNo
             or AddTto.MethodNotAllowed;
 
+    /// <summary>
+    /// Deterministic AddImage payload/reference rejections: repeating the identical
+    /// request cannot succeed until the data or server-side reference state changes.
+    /// Auth/credential errors are intentionally left out (operator action may be needed).
+    /// <c>PlateAlreadySent (1014)</c> is a success code and is not permanent-failure.
+    /// </summary>
+    public static bool IsPermanentAddImageValidation(long code) =>
+        code is AddImage.PlateImageTooLarge
+            or AddImage.NullPlateImage
+            or AddImage.InvalidReference
+            or AddImage.NullReferenceNo
+            or AddImage.ViolationOnly
+            or AddImage.HeavyVehicleOnly
+            or AddImage.NullDeviceId
+            or AddImage.InvalidDeviceId
+            or AddImage.NormalTrafficWithoutPlate;
+
     public static bool IsAddImageSuccess(long errorCode, long sysError) =>
         sysError == 0 && errorCode is 0 or AddTto.Duplicate or AddImage.PlateAlreadySent;
 

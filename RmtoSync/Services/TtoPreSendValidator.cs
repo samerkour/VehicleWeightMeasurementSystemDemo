@@ -9,25 +9,43 @@ public static class TtoPreSendValidator
     public static void Validate(TtoPayload payload, byte[]? colorImage, byte[]? plateImage, bool requireImages)
     {
         if (payload.ReferenceNo <= 0)
-            throw new RahdariSendException(payload.ReferenceNo, "ReferenceNo is required and must be greater than zero");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "ReferenceNo is required and must be greater than zero",
+                ItsErrorCodes.AddTto.NullReferenceNo);
 
         PlateValidationService.AssertValid(payload.Plate, payload.ReferenceNo);
 
         var now = DateTime.Now;
         if (payload.PassDateTime > now.AddMinutes(1))
-            throw new RahdariSendException(payload.ReferenceNo, "PassDateTime cannot be in the future");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "PassDateTime cannot be in the future",
+                ItsErrorCodes.AddTto.PassInFuture);
 
         if (payload.ReceiveDateTime > now.AddMinutes(1))
-            throw new RahdariSendException(payload.ReferenceNo, "ReceiveDateTime cannot be in the future");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "ReceiveDateTime cannot be in the future",
+                ItsErrorCodes.AddTto.ReceiveInFuture);
 
         if (payload.PassDateTime > payload.ReceiveDateTime.AddMinutes(1))
-            throw new RahdariSendException(payload.ReferenceNo, "PassDateTime cannot be after ReceiveDateTime");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "PassDateTime cannot be after ReceiveDateTime",
+                ItsErrorCodes.AddTto.PassAfterReceive);
 
         if (payload.PassDateTime < now.AddDays(-ServiceLimits.MaxDataAgeDays))
-            throw new RahdariSendException(payload.ReferenceNo, $"PassDateTime is older than {ServiceLimits.MaxDataAgeDays} days (ITS 113)");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                $"PassDateTime is older than {ServiceLimits.MaxDataAgeDays} days (ITS 113)",
+                ItsErrorCodes.AddTto.DataExpired);
 
         if (payload.ReceiveDateTime < now.AddDays(-ServiceLimits.MaxDataAgeDays))
-            throw new RahdariSendException(payload.ReferenceNo, $"ReceiveDateTime is older than {ServiceLimits.MaxDataAgeDays} days (ITS 113)");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                $"ReceiveDateTime is older than {ServiceLimits.MaxDataAgeDays} days (ITS 113)",
+                ItsErrorCodes.AddTto.DataExpired);
 
         if (!string.IsNullOrWhiteSpace(payload.ClassificationIssue))
             throw new RahdariSendException(
@@ -50,7 +68,10 @@ public static class TtoPreSendValidator
         }
 
         if (!VehicleClass14Catalog.IsValid(payload.CarClass13))
-            throw new RahdariSendException(payload.ReferenceNo, $"Invalid CARCLASS13 value: {payload.CarClass13}");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                $"Invalid CARCLASS13 value: {payload.CarClass13}",
+                ItsErrorCodes.AddTto.InvalidCarClass);
 
         if (payload.IsHeavy && !VehicleClass14Catalog.IsValid(payload.CarClass15 ?? 0))
             throw new RahdariSendException(
@@ -62,15 +83,24 @@ public static class TtoPreSendValidator
         ValidateSpeedFields(payload);
 
         if (payload.Allowed == TtoFieldValues.Allowed.Violation && payload.CrimeCodes.Count == 0)
-            throw new RahdariSendException(payload.ReferenceNo, "Violation traffic requires at least one crime code");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "Violation traffic requires at least one crime code",
+                ItsErrorCodes.AddTto.MissingCrimeCode);
 
         if (payload.Allowed == TtoFieldValues.Allowed.Permitted && payload.CrimeCodes.Count > 0)
-            throw new RahdariSendException(payload.ReferenceNo, "Permitted traffic cannot include crime codes");
+            throw new RahdariSendException(
+                payload.ReferenceNo,
+                "Permitted traffic cannot include crime codes",
+                ItsErrorCodes.AddTto.PermittedWithCrime);
 
         if (payload.IsHeavy || payload.IsViolation)
         {
             if (!requireImages)
-                throw new RahdariSendException(payload.ReferenceNo, "Heavy/violation traffic must include images in addTTOInfo");
+                throw new RahdariSendException(
+                    payload.ReferenceNo,
+                    "Heavy/violation traffic must include images in addTTOInfo",
+                    ItsErrorCodes.AddTto.HeavyOrViolationMissingImage);
 
             ValidateImages(payload, colorImage, plateImage, payload.IsHeavy);
         }
@@ -89,30 +119,51 @@ public static class TtoPreSendValidator
         {
             case TtoFieldValues.SpeedType.None:
                 if (payload.VehicleSpeed > 0 || payload.AverageSpeed > 0)
-                    throw new RahdariSendException(photoId, "SpeedType=0 requires VehicleSpeed and average speed to be 0 (ITS 116)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "SpeedType=0 requires VehicleSpeed and average speed to be 0 (ITS 116)",
+                        ItsErrorCodes.AddTto.InvalidSpeedType);
                 break;
 
             case TtoFieldValues.SpeedType.Instant:
                 if (payload.VehicleSpeed <= 0)
-                    throw new RahdariSendException(photoId, "Instant speed requires VehicleSpeed > 0 (ITS 116)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "Instant speed requires VehicleSpeed > 0 (ITS 116)",
+                        ItsErrorCodes.AddTto.InvalidSpeedType);
                 break;
 
             case TtoFieldValues.SpeedType.Average:
                 if (payload.AverageSpeed <= 0)
-                    throw new RahdariSendException(photoId, "Average speed type requires reserved10 / average speed (ITS 124)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "Average speed type requires reserved10 / average speed (ITS 124)",
+                        ItsErrorCodes.AddTto.AverageSpeedError);
                 if (payload.PreviousDeviceCode <= 0)
-                    throw new RahdariSendException(photoId, "Average speed type requires PreviousDeviceCode (ITS v4 §5-1)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "Average speed type requires PreviousDeviceCode (ITS v4 §5-1)",
+                        ItsErrorCodes.AddTto.InvalidSpeedType);
                 break;
 
             case TtoFieldValues.SpeedType.InstantAndAverage:
                 if (payload.VehicleSpeed <= 0 || payload.AverageSpeed <= 0)
-                    throw new RahdariSendException(photoId, "Instant+average speed requires VehicleSpeed and average speed (ITS 124)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "Instant+average speed requires VehicleSpeed and average speed (ITS 124)",
+                        ItsErrorCodes.AddTto.AverageSpeedError);
                 if (payload.PreviousDeviceCode <= 0)
-                    throw new RahdariSendException(photoId, "Instant+average speed requires PreviousDeviceCode (ITS v4 §5-1)");
+                    throw new RahdariSendException(
+                        photoId,
+                        "Instant+average speed requires PreviousDeviceCode (ITS v4 §5-1)",
+                        ItsErrorCodes.AddTto.InvalidSpeedType);
                 break;
 
             default:
-                throw new RahdariSendException(photoId, $"Invalid speedType value: {payload.SpeedType} (ITS 116)");
+                throw new RahdariSendException(
+                    photoId,
+                    $"Invalid speedType value: {payload.SpeedType} (ITS 116)",
+                    ItsErrorCodes.AddTto.InvalidSpeedType);
         }
     }
 
@@ -132,10 +183,16 @@ public static class TtoPreSendValidator
         var photoId = payload.ReferenceNo;
 
         if (colorImage is not { Length: > 0 })
-            throw new RahdariSendException(photoId, "Color image is required");
+            throw new RahdariSendException(
+                photoId,
+                "Color image is required",
+                isHeavy ? ItsErrorCodes.AddTto.HeavyOrViolationMissingImage : null);
 
         if (plateImage is not { Length: > 0 })
-            throw new RahdariSendException(photoId, "Plate image is required");
+            throw new RahdariSendException(
+                photoId,
+                "Plate image is required",
+                isHeavy ? ItsErrorCodes.AddTto.HeavyOrViolationMissingImage : null);
 
         ValidateSize(photoId, "color", colorImage.Length, ImageSizeLimits.Get(ResolveColorImageKind(isHeavy, payload)));
         ValidateSize(photoId, "plate", plateImage.Length, ImageSizeLimits.Get(ItsImageKind.Plate));
@@ -144,9 +201,15 @@ public static class TtoPreSendValidator
     private static void ValidateSize(long photoId, string label, int bytes, ImageSizeLimits.Limit limit)
     {
         if (limit.MinKb.HasValue && bytes < limit.MinKb.Value * 1024)
-            throw new RahdariSendException(photoId, $"{label} image is smaller than {limit.MinKb} KB");
+            throw new RahdariSendException(
+                photoId,
+                $"{label} image is smaller than {limit.MinKb} KB",
+                ItsErrorCodes.AddTto.ImageTooSmall);
 
         if (bytes > limit.MaxKb * 1024)
-            throw new RahdariSendException(photoId, $"{label} image exceeds {limit.MaxKb} KB");
+            throw new RahdariSendException(
+                photoId,
+                $"{label} image exceeds {limit.MaxKb} KB",
+                label == "plate" ? ItsErrorCodes.AddTto.PlateImageTooLarge : ItsErrorCodes.AddTto.ColorImageTooLarge);
     }
 }

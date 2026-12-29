@@ -478,7 +478,8 @@ public sealed class RahdariTtoClient
 
         throw new RahdariSendException(
             photoId,
-            $"Rahdari rejected PhotoId={photoId}: {ItsErrorCodes.Describe(validationCode)}{FormatContext(context)}");
+            $"Rahdari rejected PhotoId={photoId}: code {validationCode} — {ItsErrorCodes.Describe(validationCode)}{FormatContext(context)}",
+            itsErrorCode: validationCode);
     }
 
     public static void EnsureImageSuccess(long photoId, AddImageResult result)
@@ -488,7 +489,7 @@ public sealed class RahdariTtoClient
 
         throw new RahdariSendException(
             photoId,
-            $"Rahdari AddImage rejected PhotoId={photoId}: {ItsErrorCodes.Describe(result.ErrorCode)}",
+            $"Rahdari AddImage rejected PhotoId={photoId}: code {result.ErrorCode} — {ItsErrorCodes.Describe(result.ErrorCode)}",
             itsErrorCode: result.ErrorCode);
     }
 
@@ -499,9 +500,14 @@ public sealed class RahdariTtoClient
         if (IsSuccess(result))
             return;
 
+        var description = string.IsNullOrWhiteSpace(result.ErrorDesc)
+            ? ItsErrorCodes.Describe(result.ErrorCode)
+            : $"{ItsErrorCodes.Describe(result.ErrorCode)} ({result.ErrorDesc})";
+
         throw new RahdariSendException(
             photoId,
-            $"Rahdari rejected PhotoId={photoId}: {ItsErrorCodes.Describe(result.ErrorCode)} ({result.ErrorDesc})");
+            $"Rahdari rejected PhotoId={photoId}: code {result.ErrorCode} — {description}",
+            itsErrorCode: result.ErrorCode);
     }
 
     private static string FormatContext(string? context) =>

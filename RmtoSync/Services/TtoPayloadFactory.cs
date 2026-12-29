@@ -10,10 +10,7 @@ public static class TtoPayloadFactory
 {
     public static TtoPayload Create(CameraPhotoRecord photo, RahdariOptions options)
     {
-        var payload = options.AnprOnlyStation
-            ? CreateAnprOnly(photo, options)
-            : CreateFullStation(photo, options);
-
+        var payload = CreateCore(photo, options);
         return ApplyOutboundFlags(payload, photo, options);
     }
 
@@ -31,20 +28,56 @@ public static class TtoPayloadFactory
         return payload;
     }
 
-    /// <summary>ANPR camera: plate + scene only — permitted light traffic (ITS chapter 4-1).</summary>
-    private static TtoPayload CreateAnprOnly(CameraPhotoRecord photo, RahdariOptions options)
+    /// <summary>
+    /// Builds the outbound TTOInfo payload from the actual source record. ANPR-only
+    /// configuration only supplies a configured default classification when the source
+    /// has no class; it must never overwrite a real heavy/violation classification,
+    /// crime codes, axle/WIM data, or allowed flag.
+    /// </summary>
+    private static TtoPayload CreateCore(CameraPhotoRecord photo, RahdariOptions options)
     {
         var plate = PlatePayloadEncoder.Encode(photo);
-        var classificationIssue = (string?)null;
-        var carClass13 = ResolveCarClass13(photo, options.DefaultCarClass13, ref classificationIssue);
-        var vehicleClass = ResolveDefaultVehicleClass(options, ref classificationIssue);
         var (passDateTime, receiveDateTime) = NormalizePassAndReceiveDates(photo.PassDatetime, photo.ImportedAt);
 
-        // ── Maps incoming DB fields one-to-one (Vehicles table) ────────────────────
-        // VehicleSpeed → Vehicles.Speed, AverageSpeed → Vehicles.AverageSpeed,
-        // TotalWeight → Vehicles.TotalWeight. Zero/NULL speed means "not measured" in
-        // ITS, so it is replaced by DefaultSpeed instead of being sent as 0.
-        var (speed, avgSpeed) = DefaultedSpeeds(photo.VehicleSpeed, photo.AverageSpeed, options);
+        var classificationIssue = (string?)null;
+        var fallbackClass13 = options.AnprOnlyStation ? options.DefaultCarClass13 : 0;
+        var carClass13 = ResolveCarClass13(photo, fallbackClass13, ref classificationIssue);
+        if (carClass13 == 0)
+        {
+            throw new RahdariSendException(
+                photo.PhotoId,
+                $"Invalid vehicle classification: {classificationIssue} (ITS {ItsErrorCodes.AddTto.InvalidCarClass})",
+                ItsErrorCodes.AddTto.InvalidCarClass);
+        }
+
+        var vehicleClass = VehicleClass14Catalog.ToRmtoVehicleClass(carClass13);
+
+        // Speed handling is shared by ANPR and full stations: zero/NULL means "not
+        // measured" in ITS and is replaced with DefaultSpeed so speedType stays valid.
+        var rawSpeed = photo.VehicleSpeed ?? 0;
+        var rawAverageSpeed = photo.AverageSpeed ?? 0;
+        var speedType = ResolveSpeedType(rawSpeed, rawAverageSpeed, photo.SpeedType);
+        var (speed, averageSpeed, normalizedSpeedType) = NormalizeSpeedFields(
+            rawSpeed,
+            rawAverageSpeed,
+            speedType,
+            photo.PreviousDeviceCode ?? 0,
+            options);
+
+        var weight = photo.TotalWeight ?? 0;
+        var axles = photo.TotalAxles ?? (weight > 0 ? (byte)2 : (byte)0);
+        var crimes = ParseCrimeCodes(photo.CrimeCodes);
+        var allowed = photo.Allowed is { } isAllowed
+            ? (isAllowed ? TtoFieldValues.Allowed.Permitted : TtoFieldValues.Allowed.Violation)
+            : ResolveAllowed(speed, weight, crimes, options);
+
+        if (allowed == TtoFieldValues.Allowed.Violation && crimes.Count == 0)
+        {
+            throw new RahdariSendException(
+                photo.PhotoId,
+                $"PhotoId={photo.PhotoId}: violation traffic requires crime code(s) (ITS {ItsErrorCodes.AddTto.MissingCrimeCode})",
+                ItsErrorCodes.AddTto.MissingCrimeCode);
+        }
 
         return new TtoPayload
         {
@@ -57,82 +90,14 @@ public static class TtoPayloadFactory
             Plate = plate,
             LineNumber = photo.LineNumber,
             VehicleSpeed = speed,
-            AverageSpeed = avgSpeed,
-            Allowed = TtoFieldValues.Allowed.Permitted,
-            VehicleClass = vehicleClass,
-            WrongDirection = ToWrongDirection(photo.WrongDirection),
-            CarClass13 = carClass13,
-            ClassificationIssue = classificationIssue,
-            SpeedType = TtoFieldValues.SpeedType.Instant,
-            Reserved7 = options.Reserved7,
-            PreviousDeviceCode = 0,
-            OcrScore = photo.OcrScore ?? ToScorePercent(photo.PlateConfidence),
-            Longitude = photo.Longitude ?? options.StationLongitude,
-            Latitude = photo.Latitude ?? options.StationLatitude,
-            CrimeCodes = Array.Empty<long>(),
-            TotalAxles = 0,
-            VehicleLen = 0,
-            // TotalWeight از داده ورودی (Vehicles.TotalWeight)
-            TotalWeight = photo.TotalWeight ?? 0,
-            HeadGap = 0,
-            Gap = 0,
-            FirstToLastAxlesLen = 0,
-            AxleWeights = EmptyAxleWeights,
-            AxleLengths = EmptyAxleLengths,
-            TotalWeightA = 0,
-            TotalWeightB = 0,
-            TotalWeightC = 0,
-            TotalOverWeight = 0
-        };
-    }
-
-    private static TtoPayload CreateFullStation(CameraPhotoRecord photo, RahdariOptions options)
-    {
-        var plate = PlatePayloadEncoder.Encode(photo);
-        var (passDate, receiveDate) = NormalizePassAndReceiveDates(photo.PassDatetime, photo.ImportedAt);
-        var speed = photo.VehicleSpeed ?? 0;
-        var avgSpeed = photo.AverageSpeed ?? 0;
-        var weight = photo.TotalWeight ?? 0;
-        var speedType = ResolveSpeedType(speed, avgSpeed, photo.SpeedType);
-        (speed, avgSpeed, speedType) = NormalizeSpeedFields(
-            speed, avgSpeed, speedType, photo.PreviousDeviceCode ?? 0, options);
-        var axles = photo.TotalAxles ?? (weight > 0 ? (byte)2 : (byte)0);
-
-        var crimes = ParseCrimeCodes(photo.CrimeCodes);
-        var allowed = photo.Allowed is { } isAllowed
-            ? (isAllowed ? TtoFieldValues.Allowed.Permitted : TtoFieldValues.Allowed.Violation)
-            : ResolveAllowed(speed, weight, crimes, options);
-
-        if (allowed == TtoFieldValues.Allowed.Violation && crimes.Count == 0)
-            throw new InvalidOperationException($"PhotoId={photo.PhotoId}: violation traffic requires crime code(s)");
-
-        var classificationIssue = (string?)null;
-        // Full-station records must carry a real 14-class value. Never guess one:
-        // an invalid value is reported by TtoPreSendValidator as ITS 112.
-        var carClass13 = ResolveCarClass13(photo, fallback: 0, ref classificationIssue);
-        var vehicleClass = carClass13 == 0
-            ? 0
-            : VehicleClass14Catalog.ToRmtoVehicleClass(carClass13);
-
-        return new TtoPayload
-        {
-            ReferenceNo = photo.PhotoId,
-            DeviceCode = options.DeviceCode,
-            SystemCode = options.SystemCode,
-            CompanyCode = options.CompanyCode,
-            PassDateTime = passDate,
-            ReceiveDateTime = receiveDate,
-            Plate = plate,
-            LineNumber = photo.LineNumber,
-            VehicleSpeed = speed,
-            AverageSpeed = avgSpeed,
+            AverageSpeed = averageSpeed,
             Allowed = allowed,
             VehicleClass = vehicleClass,
             WrongDirection = ToWrongDirection(photo.WrongDirection),
             CarClass13 = carClass13,
             CarClass15 = VehicleClass14Catalog.IsHeavy(carClass13) ? carClass13 : null,
             ClassificationIssue = classificationIssue,
-            SpeedType = speedType,
+            SpeedType = normalizedSpeedType,
             Reserved7 = options.Reserved7,
             PreviousDeviceCode = photo.PreviousDeviceCode ?? 0,
             OcrScore = photo.OcrScore ?? ToScorePercent(photo.PlateConfidence),
@@ -153,9 +118,6 @@ public static class TtoPayloadFactory
             TotalOverWeight = photo.TotalOverWeight ?? 0
         };
     }
-
-    private static readonly long[] EmptyAxleWeights = new long[9];
-    private static readonly long[] EmptyAxleLengths = new long[8];
 
     /// <summary>ITS requires ReceiveDateTime &gt;= PassDateTime; camera clock may be ahead of import time.</summary>
     private static (DateTime Pass, DateTime Receive) NormalizePassAndReceiveDates(DateTime pass, DateTime receive) =>
@@ -191,34 +153,13 @@ public static class TtoPayloadFactory
             return photo.VehicleClass.Value;
 
         if (fallback is >= 1 and <= 14)
-        {
-            classificationIssue ??=
-                $"Vehicles.CarClass13/VehicleClass is missing or outside 1..14; " +
-                $"using configured DefaultCarClass13={fallback} for an ANPR-only record.";
             return fallback;
-        }
 
-        classificationIssue ??=
+        classificationIssue =
             $"Vehicles.CarClass13/VehicleClass is missing or outside 1..14 " +
             $"(CarClass13={photo.CarClass13?.ToString() ?? "NULL"}, " +
             $"VehicleClass={photo.VehicleClass?.ToString() ?? "NULL"}); " +
             $"ITS vEHICLECLASS cannot be derived safely.";
-        return 0;
-    }
-
-    private static long ResolveDefaultVehicleClass(
-        RahdariOptions options,
-        ref string? classificationIssue)
-    {
-        if (options.DefaultVehicleClass is
-            TtoFieldValues.VehicleClass.Light or TtoFieldValues.VehicleClass.Heavy)
-        {
-            return options.DefaultVehicleClass;
-        }
-
-        classificationIssue ??=
-            $"Rahdari:DefaultVehicleClass={options.DefaultVehicleClass} is invalid; " +
-            "ITS accepts 1 (light) or 2 (heavy).";
         return 0;
     }
 
@@ -234,19 +175,6 @@ public static class TtoPayloadFactory
             (0, > 0) => TtoFieldValues.SpeedType.Average,
             _ => TtoFieldValues.SpeedType.None
         };
-    }
-
-    /// <summary>
-    /// ITS treats 0 as "speed not measured" (speedType 0), and rejects 0 when speedType
-    /// claims a measured speed (errors 116/124). Every zero/NULL value is therefore
-    /// replaced with <see cref="RahdariOptions.DefaultSpeed"/> before the payload is built.
-    /// </summary>
-    private static (int Speed, int AvgSpeed) DefaultedSpeeds(int? speed, int? avgSpeed, RahdariOptions options)
-    {
-        var fallback = options.EffectiveDefaultSpeed;
-        return (
-            speed is > 0 ? speed.Value : fallback,
-            avgSpeed is > 0 ? avgSpeed.Value : fallback);
     }
 
     /// <summary>

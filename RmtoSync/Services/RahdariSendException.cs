@@ -12,7 +12,10 @@ public sealed class RahdariSendException : Exception
     /// Repeating the identical payload cannot succeed; the record must be corrected
     /// and explicitly re-queued instead of consuming the retry budget.
     /// </summary>
-    public bool IsPermanent => ItsErrorCode is { } code && ItsErrorCodes.IsPermanentTtoValidation(code);
+    public bool IsPermanent => ItsErrorCode is { } code &&
+        (ItsErrorCodes.IsPermanentTtoValidation(code) ||
+         ItsErrorCodes.IsPermanentAddImageValidation(code) ||
+         code == ItsErrorCodes.AddImage.SendWindowExpired);
 
     public RahdariSendException(long photoId, string message, long? itsErrorCode = null)
         : base(message)

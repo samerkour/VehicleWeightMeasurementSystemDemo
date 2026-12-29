@@ -174,6 +174,8 @@ public sealed class SpeedNormalizationTests
         AverageSpeed = averageSpeed,
         SpeedType = speedType,
         PreviousDeviceCode = previousDeviceCode,
+        VehicleClass = 1,
+        CarClass13 = 1,
         TotalWeight = 0
     };
 }

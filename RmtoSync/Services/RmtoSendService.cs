@@ -616,8 +616,11 @@ public sealed class RmtoSendService
     }
 
     /// <summary>
-    /// ثبت ساخت‌یافته‌ی شکست یک رکورد. پس از رسیدن به سقف تلاش مجاز، رکورد «رها» می‌شود
-    /// (از صف خارج و علامت‌گذاری می‌شود) تا دیگر جلوی پردازش تصاویر بعدی را نگیرد.
+    /// Registers a structured failure for one record. Permanent rejections are failed
+    /// immediately (never marked sent), transient transport/timeout failures stay pending
+    /// without consuming the retry budget, and other validation failures use the normal
+    /// attempt budget before being abandoned as failed. One record's failure never stops
+    /// processing of the remaining records.
     /// </summary>
     private async Task HandleSendFailureAsync(
         CameraPhotoRecord photo,
@@ -627,10 +630,11 @@ public sealed class RmtoSendService
         Exception ex,
         CancellationToken ct)
     {
-        var photoId = ex is RahdariSendException rse ? rse.PhotoId : photo.PhotoId;
+        var photoId = ex is RahdariSendException { PhotoId: > 0 } rse ? rse.PhotoId : photo.PhotoId;
         var maxAttempts = _options.EffectiveMaxSendAttempts;
         var attempt = retryCount + 1;
         var isLastAttempt = attempt >= maxAttempts;
+        var failureKind = SendFailureClassifier.Classify(ex);
 
         if (ex is RahdariSendException { ItsErrorCode: ItsErrorCodes.AddImage.SendWindowExpired })
         {
@@ -642,7 +646,7 @@ public sealed class RmtoSendService
 
         _logger.LogError(
             ex,
-            "Image send failed PhotoId={PhotoId} Stage={Stage} RetryCount={RetryCount} Attempt={Attempt} of {MaxAttempts} Timeout={Timeout} LastAttempt={IsLastAttempt} — {Summary}",
+            "Image send failed PhotoId={PhotoId} Stage={Stage} RetryCount={RetryCount} Attempt={Attempt} of {MaxAttempts} Timeout={Timeout} LastAttempt={IsLastAttempt} FailureKind={FailureKind} — {Summary}",
             photoId,
             stage,
             retryCount,
@@ -650,9 +654,40 @@ public sealed class RmtoSendService
             maxAttempts,
             timeout?.TotalSeconds.ToString("0") ?? "-",
             isLastAttempt,
+            failureKind,
             explained.Summary);
 
         _syncStatus.RecordFailure($"send/{stage}", ex, photoId);
+
+        if (failureKind == SendFailureKind.Permanent)
+        {
+            var permanentMessage = $"[{stage}] رد قطعی — {explained.Summary}";
+            if (await _queue.AbandonAfterMaxRetriesAsync(photoId, permanentMessage, ct))
+            {
+                _logger.LogError(
+                    "Record marked failed (permanent rejection) — removed from the pending queue. PhotoId={PhotoId} Stage={Stage} Reason={Reason}",
+                    photoId,
+                    stage,
+                    explained.Summary);
+            }
+
+            return;
+        }
+
+        if (failureKind == SendFailureKind.RetryableTransport)
+        {
+            var transientMessage = $"[{stage}] خطای موقت ارتباطی — {explained.Summary}";
+            if (await _queue.RecordRetryableFailureAsync(photoId, transientMessage, ct))
+            {
+                _logger.LogWarning(
+                    "Transient failure recorded PhotoId={PhotoId} Stage={Stage}; attempt budget preserved and retry deferred by backoff. Reason={Reason}",
+                    photoId,
+                    stage,
+                    explained.Summary);
+            }
+
+            return;
+        }
 
         if (isLastAttempt)
         {
