@@ -5,8 +5,8 @@ using VehicleWeightMeasurementSystem.Web.Services;
 namespace VehicleWeightMeasurementSystem.Web.Controllers;
 
 /// <summary>
-/// Read-only JSON endpoint for the Home dashboard. The current-day filter,
-/// search, sorting, counting and pagination all run in SQL Server.
+/// Read-only JSON endpoint for the Home dashboard. The rolling last-24-hour
+/// filter, search, sorting, counting and pagination all run in SQL Server.
 /// </summary>
 [ApiController]
 [Route("api/dashboard")]
@@ -46,7 +46,7 @@ public sealed class DashboardApiController : ControllerBase
         }
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Dashboard current-day page query failed.");
+            _logger.LogError(exception, "Dashboard last-24-hours page query failed.");
             return StatusCode(
                 StatusCodes.Status503ServiceUnavailable,
                 new { error = "ارتباط با پایگاه داده برقرار نشد؛ لطفاً دوباره تلاش کنید." });

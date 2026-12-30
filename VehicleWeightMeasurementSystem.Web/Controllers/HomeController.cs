@@ -58,8 +58,8 @@ public sealed class HomeController : Controller
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Could not load current-day dashboard rows.");
-            warning = "دریافت رکوردهای امروز از پایگاه داده انجام نشد؛ لطفاً دوباره تلاش کنید.";
+            _logger.LogWarning(exception, "Could not load last-24-hours dashboard rows.");
+            warning = "دریافت رکوردهای ۲۴ ساعت گذشته از پایگاه داده انجام نشد؛ لطفاً دوباره تلاش کنید.";
             page = new VehicleDashboardPage
             {
                 Page = 1,

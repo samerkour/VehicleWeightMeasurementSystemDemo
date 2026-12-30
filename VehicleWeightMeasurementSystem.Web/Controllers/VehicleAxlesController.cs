@@ -57,6 +57,10 @@ public sealed class VehicleAxlesController : ControllerBase
                 expectedAxleCount = result.ExpectedAxleCount,
                 totalCount = result.Axles.Count,
                 isIncomplete = result.IsIncomplete,
+                maxAllowedWeightForClass = result.MaxAllowedWeightForClass,
+                totalWeight = result.TotalWeight,
+                totalOverWeight = result.TotalOverWeight,
+                grossWeight = result.GrossWeight,
                 axles = result.Axles
             }),
             VehicleAxleQueryStatus.InvalidVehicleId => BadRequest(new

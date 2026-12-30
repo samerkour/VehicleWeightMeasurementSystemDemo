@@ -29,4 +29,20 @@ public sealed record VehicleAxleResult(
     string? PlateNumber,
     int? ExpectedAxleCount,
     bool IsIncomplete,
-    IReadOnlyList<VehicleAxleRow> Axles);
+    IReadOnlyList<VehicleAxleRow> Axles)
+{
+    /// <summary>dbo.Vehicles.MaxAllowedWeightForClass.</summary>
+    public double? MaxAllowedWeightForClass { get; init; }
+
+    /// <summary>dbo.Vehicles.TotalWeight.</summary>
+    public double? TotalWeight { get; init; }
+
+    /// <summary>dbo.Vehicles.TotalOverWeight.</summary>
+    public double? TotalOverWeight { get; init; }
+
+    /// <summary>
+    /// dbo.Vehicles.TotalWeight, exposed as GrossWeight with the same meaning
+    /// and database source as the dashboard/report GrossWeight column.
+    /// </summary>
+    public double? GrossWeight { get; init; }
+}

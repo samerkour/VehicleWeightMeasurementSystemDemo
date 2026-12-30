@@ -24,10 +24,12 @@ public interface IVehicleDashboardQuery
 }
 
 /// <summary>
-/// Home dashboard query. The date range is always the current calendar day in
-/// the configured reporting timezone, expressed as local wall-clock boundaries
-/// matching dbo.Vehicles.Timestamp. Filtering, counting, sorting and paging are
-/// executed by SQL Server; only the requested page is materialized.
+/// Home dashboard query. The date range is always the rolling last 24 hours
+/// calculated from the configured reporting timezone, expressed as local
+/// wall-clock boundaries matching dbo.Vehicles.Timestamp (no UTC conversion in
+/// SQL). Filtering, counting, sorting and paging are executed by SQL Server;
+/// only the requested page is materialized and no page exceeds
+/// <see cref="MonitoringOptions.MaxDashboardRows"/> rows.
 /// </summary>
 public sealed class VehicleDashboardQuery : IVehicleDashboardQuery
 {
@@ -77,16 +79,24 @@ public sealed class VehicleDashboardQuery : IVehicleDashboardQuery
                 error ?? "پارامترهای جستجوی داشبورد نامعتبر است.");
         }
 
-        var startOfDay = _clock.LocalNow.Date;
-        var startOfNextDay = startOfDay.AddDays(1);
+        // Capture "now" once so paging, counts and the rolling window all use the
+        // same boundaries. dbo.Vehicles.Timestamp stores local wall-clock time in
+        // the configured reporting timezone, so compare local wall-clock values
+        // directly instead of converting between UTC and local time in SQL.
+        var now = _clock.LocalNow;
+        var fromInclusive = now.AddHours(-24);
+        var pageSize = Math.Clamp(
+            parsed.PageSize,
+            1,
+            MonitoringOptions.MaxDashboardRows);
 
-        // Current-day boundary is applied in SQL together with the existing
-        // plate/violation filters. The report query uses Timestamp >= start
-        // AND Timestamp < nextStart and applies the unique Id tiebreaker.
+        // Rolling 24-hour boundary is applied in SQL together with the existing
+        // plate/violation filters. Timestamp >= now - 24h AND Timestamp <= now
+        // includes the previous calendar day and excludes future-dated rows.
         var filtered = new VehicleReportFilter
         {
-            FromInclusive = startOfDay,
-            ToExclusive = startOfNextDay,
+            FromInclusive = fromInclusive,
+            ToInclusive = now,
             PlateRaw = parsed.Filter.PlateRaw,
             PlateSearchTokens = parsed.Filter.PlateSearchTokens,
             Part1 = parsed.Filter.Part1,
@@ -103,7 +113,7 @@ public sealed class VehicleDashboardQuery : IVehicleDashboardQuery
                 Sort = parsed.Sort,
                 Descending = parsed.Descending,
                 Page = parsed.Page,
-                PageSize = parsed.PageSize
+                PageSize = pageSize
             },
             cancellationToken);
 
@@ -132,17 +142,17 @@ public sealed class VehicleDashboardQuery : IVehicleDashboardQuery
                     group.Max(axle => axle.Weight)))
                 .ToDictionaryAsync(item => item.VehicleId, cancellationToken);
 
-        var dayQuery = db.Vehicles.AsNoTracking()
-            .Where(vehicle => vehicle.Timestamp >= startOfDay
-                && vehicle.Timestamp < startOfNextDay);
+        var windowQuery = db.Vehicles.AsNoTracking()
+            .Where(vehicle => vehicle.Timestamp >= fromInclusive
+                && vehicle.Timestamp <= now);
 
-        var dayTotal = await dayQuery.CountAsync(cancellationToken);
-        var daySpeed = dayTotal == 0
+        var windowTotal = await windowQuery.CountAsync(cancellationToken);
+        var windowSpeed = windowTotal == 0
             ? 0
-            : await dayQuery.Where(speedPredicate).CountAsync(cancellationToken);
-        var dayWeight = dayTotal == 0
+            : await windowQuery.Where(speedPredicate).CountAsync(cancellationToken);
+        var windowWeight = windowTotal == 0
             ? 0
-            : await dayQuery.Where(weightPredicate).CountAsync(cancellationToken);
+            : await windowQuery.Where(weightPredicate).CountAsync(cancellationToken);
 
         var rows = new List<VehicleMonitorRow>(reportPage.Items.Count);
         foreach (var item in reportPage.Items)
@@ -180,9 +190,9 @@ public sealed class VehicleDashboardQuery : IVehicleDashboardQuery
         {
             Items = rows,
             TotalCount = reportPage.TotalCount,
-            DayTotalCount = dayTotal,
-            DaySpeedViolationCount = daySpeed,
-            DayWeightViolationCount = dayWeight,
+            DayTotalCount = windowTotal,
+            DaySpeedViolationCount = windowSpeed,
+            DayWeightViolationCount = windowWeight,
             Page = reportPage.Page,
             PageSize = reportPage.PageSize,
             TotalPages = reportPage.TotalPages,

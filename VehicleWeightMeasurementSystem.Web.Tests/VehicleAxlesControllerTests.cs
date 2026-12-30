@@ -77,7 +77,13 @@ public sealed class VehicleAxlesControllerTests
                     LengthToNext = null,
                     IsOverweight = true
                 }
-            });
+            })
+        {
+            MaxAllowedWeightForClass = 10000,
+            TotalWeight = 12000.5,
+            TotalOverWeight = 250.25,
+            GrossWeight = 12000.5
+        };
         var query = new FakeVehicleAxleQuery(result);
         var controller = CreateController(query);
 
@@ -92,6 +98,10 @@ public sealed class VehicleAxlesControllerTests
         Assert.Equal(2, root.GetProperty("expectedAxleCount").GetInt32());
         Assert.Equal(2, root.GetProperty("totalCount").GetInt32());
         Assert.False(root.GetProperty("isIncomplete").GetBoolean());
+        Assert.Equal(10000, root.GetProperty("maxAllowedWeightForClass").GetDouble());
+        Assert.Equal(12000.5, root.GetProperty("totalWeight").GetDouble());
+        Assert.Equal(250.25, root.GetProperty("totalOverWeight").GetDouble());
+        Assert.Equal(12000.5, root.GetProperty("grossWeight").GetDouble());
         var axles = root.GetProperty("axles");
         Assert.Equal(2, axles.GetArrayLength());
 
@@ -114,6 +124,29 @@ public sealed class VehicleAxlesControllerTests
         Assert.Equal(JsonValueKind.Null, axles[1].GetProperty("timeMs").ValueKind);
         Assert.True(axles[1].GetProperty("isOverweight").GetBoolean());
         Assert.Contains("no-store", controller.Response.Headers.CacheControl.ToString());
+    }
+
+    [Fact]
+    public async Task Axles_NullWeightFields_ReturnsNullFieldsIncludingGrossWeight()
+    {
+        var result = new VehicleAxleResult(
+            VehicleAxleQueryStatus.Found,
+            12,
+            "۶۸ ایران ۱۱۴ ع ۹۸",
+            0,
+            false,
+            Array.Empty<VehicleAxleRow>());
+        var controller = CreateController(new FakeVehicleAxleQuery(result));
+
+        var action = await controller.Axles("12", CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(action);
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value, CamelCaseJson));
+        var root = document.RootElement;
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("maxAllowedWeightForClass").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("totalWeight").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("totalOverWeight").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("grossWeight").ValueKind);
     }
 
     [Fact]

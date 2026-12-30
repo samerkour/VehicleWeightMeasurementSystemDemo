@@ -54,14 +54,14 @@
     var visibleCountText = PersianDateHelper.ToPersianDigits(Model.Rows.Count.ToString("N0", CultureInfo.InvariantCulture));
     var summaryText = Model.TotalCount == 0
         ? (Model.DayTotalCount == 0
-            ? "رکوردی برای امروز ثبت نشده است"
+            ? "رکوردی در ۲۴ ساعت گذشته ثبت نشده است"
             : "هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد")
         : $"نمایش {firstItemText} تا {lastItemText} از {totalCountText} رکورد"
-            + (Model.TotalCount != Model.DayTotalCount ? $" (کل امروز: {dayTotalText})" : string.Empty);
+            + (Model.TotalCount != Model.DayTotalCount ? $" (کل ۲۴ ساعت گذشته: {dayTotalText})" : string.Empty);
     var emptyTableMessage = Model.LoadWarning is not null
-        ? "دریافت رکوردهای امروز انجام نشد."
+        ? "دریافت رکوردهای ۲۴ ساعت گذشته انجام نشد."
         : Model.DayTotalCount == 0
-            ? "رکوردی برای امروز ثبت نشده است."
+            ? "رکوردی در ۲۴ ساعت گذشته ثبت نشده است."
             : "هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد.";
 }
 
@@ -108,18 +108,18 @@
         <div><span class="muted">رکوردهای این صفحه:</span> <strong id="visibleCount">@visibleCountText</strong></div>
     </section>
 
-    <section class="stats-row" aria-label="آمار تخلفات امروز">
+    <section class="stats-row" aria-label="آمار تخلفات ۲۴ ساعت گذشته">
         <div class="stat">
             <span id="statTotal">@dayTotalText</span>
-            <label>کل رکوردهای امروز</label>
+            <label>کل رکوردهای ۲۴ ساعت گذشته</label>
         </div>
         <div class="stat stat-speed">
             <span id="statSpeed">@daySpeedText</span>
-            <label>تخلف سرعت امروز</label>
+            <label>تخلف سرعت ۲۴ ساعت گذشته</label>
         </div>
         <div class="stat stat-weight">
             <span id="statWeight">@dayWeightText</span>
-            <label>تخلف وزن امروز</label>
+            <label>تخلف وزن ۲۴ ساعت گذشته</label>
         </div>
     </section>
 
@@ -127,8 +127,8 @@
         <section class="panel vehicles-panel">
             <div class="panel-header">
                 <div>
-                    <h2>جدول امروز عبورها</h2>
-                    <p class="panel-subtitle">همه رکوردهای امروز به‌صورت صفحه‌بندی‌شده از سرور نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
+                    <h2>جدول عبورهای ۲۴ ساعت گذشته</h2>
+                    <p class="panel-subtitle">همه رکوردهای ۲۴ ساعت گذشته به‌صورت صفحه‌بندی‌شده از سرور نمایش داده می‌شوند و به‌صورت بلادرنگ به‌روزرسانی می‌شوند.</p>
                 </div>
                 <div class="toolbar">
                     <partial name="_IranianPlateSearch" model="@(new IranianPlateSearchModel
@@ -196,7 +196,7 @@
                 </table>
             </div>
 
-            <div class="dashboard-pager" aria-label="صفحه‌بندی رکوردهای امروز">
+            <div class="dashboard-pager" aria-label="صفحه‌بندی رکوردهای ۲۴ ساعت گذشته">
                 <div class="pager-meta">
                     <span id="dashboardSummary" class="summary-badge" aria-live="polite">@summaryText</span>
                     <label class="page-size-label" for="pageSize">
@@ -296,6 +296,23 @@
                 <div id="vehicleAxleError" class="image-modal-message" role="alert" hidden></div>
                 <div id="vehicleAxleEmpty" class="image-modal-message" role="status" hidden>اطلاعات محوری برای این خودرو ثبت نشده است.</div>
                 <div id="vehicleAxleIncomplete" class="axle-incomplete-note" role="status" hidden></div>
+                <div id="vehicleWeightSummary" class="vehicle-weight-summary" aria-label="اطلاعات وزنی خودرو" hidden>
+                    <div class="weight-card">
+                        <span class="weight-card-label">حداکثر وزن مجاز کلاس</span>
+                        <strong id="vehicleMaxAllowedWeight" class="weight-card-value">۰</strong>
+                        <span class="weight-card-unit">کیلوگرم</span>
+                    </div>
+                    <div class="weight-card weight-card-total">
+                        <span class="weight-card-label">وزن کل</span>
+                        <strong id="vehicleGrossWeight" class="weight-card-value">۰</strong>
+                        <span class="weight-card-unit">کیلوگرم</span>
+                    </div>
+                    <div class="weight-card weight-card-over">
+                        <span class="weight-card-label">اضافه وزن</span>
+                        <strong id="vehicleOverWeight" class="weight-card-value">۰</strong>
+                        <span class="weight-card-unit">کیلوگرم</span>
+                    </div>
+                </div>
                 <div id="vehicleAxleContent" class="axle-content" hidden>
                     <div class="axle-table-wrap">
                         <table class="axle-table" aria-label="جدول جزئیات محورها">
@@ -303,10 +320,7 @@
                                 <tr>
                                     <th scope="col">شماره محور</th>
                                     <th scope="col">وزن</th>
-                                    <th scope="col">زمان (میلی‌ثانیه)</th>
-                                    <th scope="col">فاصله</th>
                                     <th scope="col">طول تا محور بعدی</th>
-                                    <th scope="col">اضافه‌وزن</th>
                                 </tr>
                             </thead>
                             <tbody id="vehicleAxleRows"></tbody>

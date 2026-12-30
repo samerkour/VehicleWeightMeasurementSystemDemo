@@ -222,6 +222,78 @@ public sealed class VehicleAxleQueryTests
     }
 
     [Fact]
+    public async Task GetAxlesAsync_MapsVehicleWeightFieldsAndUsesTotalWeightAsGrossWeight()
+    {
+        using var database = new MonitoringTestDatabase();
+        database.SeedVehicles(CreateVehicle(
+            10,
+            "۶۸ ایران ۱۱۴ ع ۹۸",
+            2,
+            totalWeight: 12000.5,
+            maxAllowedWeight: 10000,
+            totalOverWeight: 250.25));
+
+        var query = new VehicleAxleQuery(database, NullLogger<VehicleAxleQuery>.Instance);
+        var result = await query.GetAxlesAsync(10, CancellationToken.None);
+
+        Assert.Equal(VehicleAxleQueryStatus.Found, result.Status);
+        Assert.Equal(10000, result.MaxAllowedWeightForClass);
+        Assert.Equal(12000.5, result.TotalWeight);
+        Assert.Equal(250.25, result.TotalOverWeight);
+        Assert.Equal(12000.5, result.GrossWeight);
+    }
+
+    [Fact]
+    public async Task GetAxlesAsync_ReturnsEachVehiclesGrossWeightFromTotalWeight()
+    {
+        using var database = new MonitoringTestDatabase();
+        database.SeedVehicles(
+            CreateVehicle(
+                10,
+                "۶۸ ایران ۱۱۴ ع ۹۸",
+                2,
+                totalWeight: 12000.5,
+                maxAllowedWeight: 10000,
+                totalOverWeight: 250.25),
+            CreateVehicle(
+                11,
+                "۱۲ ایران ۳۴۵ ب ۶۷",
+                3,
+                totalWeight: 18500,
+                maxAllowedWeight: 15000,
+                totalOverWeight: 900));
+
+        var query = new VehicleAxleQuery(database, NullLogger<VehicleAxleQuery>.Instance);
+        var first = await query.GetAxlesAsync(10, CancellationToken.None);
+        var second = await query.GetAxlesAsync(11, CancellationToken.None);
+
+        Assert.Equal(12000.5, first.GrossWeight);
+        Assert.Equal(18500, second.GrossWeight);
+        Assert.NotEqual(first.GrossWeight, second.GrossWeight);
+    }
+
+    [Fact]
+    public async Task GetAxlesAsync_NullTotalWeight_ReturnsNullGrossWeight()
+    {
+        using var database = new MonitoringTestDatabase();
+        database.SeedVehicles(CreateVehicle(
+            10,
+            "۶۸ ایران ۱۱۴ ع ۹۸",
+            null,
+            totalWeight: null,
+            maxAllowedWeight: 10000,
+            totalOverWeight: 250));
+
+        var query = new VehicleAxleQuery(database, NullLogger<VehicleAxleQuery>.Instance);
+        var result = await query.GetAxlesAsync(10, CancellationToken.None);
+
+        Assert.Equal(VehicleAxleQueryStatus.Found, result.Status);
+        Assert.Null(result.TotalWeight);
+        Assert.Equal(250, result.TotalOverWeight);
+        Assert.Null(result.GrossWeight);
+    }
+
+    [Fact]
     public async Task GetAxlesAsync_MissingVehicleReturnsVehicleNotFound()
     {
         using var database = new MonitoringTestDatabase();
@@ -233,6 +305,10 @@ public sealed class VehicleAxleQueryTests
         Assert.Equal(999, result.VehicleId);
         Assert.Null(result.PlateNumber);
         Assert.Null(result.ExpectedAxleCount);
+        Assert.Null(result.MaxAllowedWeightForClass);
+        Assert.Null(result.TotalWeight);
+        Assert.Null(result.TotalOverWeight);
+        Assert.Null(result.GrossWeight);
         Assert.False(result.IsIncomplete);
         Assert.Empty(result.Axles);
     }
@@ -273,16 +349,22 @@ public sealed class VehicleAxleQueryTests
         Assert.Empty(result.Axles);
     }
 
-    private static VehicleRecord CreateVehicle(int id, string? plate, int? axleCount) => new()
+    private static VehicleRecord CreateVehicle(
+        int id,
+        string? plate,
+        int? axleCount,
+        double? totalWeight = 1000,
+        double maxAllowedWeight = 1000,
+        double totalOverWeight = 0) => new()
     {
         Id = id,
         Timestamp = new DateTime(2026, 12, 27, 10, 0, 0),
         PlateNumber = plate,
         AxleCount = axleCount,
-        TotalWeight = 1000,
-        MaxAllowedWeightForClass = 1000,
+        TotalWeight = totalWeight,
+        MaxAllowedWeightForClass = maxAllowedWeight,
         MaxAllowedSpeedForClass = 100,
-        TotalOverWeight = 0
+        TotalOverWeight = totalOverWeight
     };
 
     private sealed class ThrowingContextFactory : IDbContextFactory<MonitoringDbContext>

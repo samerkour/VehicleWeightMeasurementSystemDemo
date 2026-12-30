@@ -19,6 +19,12 @@ public sealed class VehicleReportFilter
 
     public DateTime? ToExclusive { get; init; }
 
+    /// <summary>
+    /// Inclusive upper bound used by rolling windows such as the Home dashboard's
+    /// last 24 hours. Reports continue to use <see cref="ToExclusive"/>.
+    /// </summary>
+    public DateTime? ToInclusive { get; init; }
+
     public JalaliDateParts? FromDateJalali { get; init; }
 
     public JalaliDateParts? ToDateJalali { get; init; }
@@ -80,6 +86,7 @@ public sealed class VehicleReportFilter
     public bool HasAnyFilter =>
         FromInclusive.HasValue ||
         ToExclusive.HasValue ||
+        ToInclusive.HasValue ||
         HasPlate ||
         MinGrossWeight.HasValue ||
         MaxGrossWeight.HasValue ||

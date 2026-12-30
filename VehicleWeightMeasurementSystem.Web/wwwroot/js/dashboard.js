@@ -154,6 +154,10 @@
         els.axleContent = document.getElementById('vehicleAxleContent');
         els.axleRows = document.getElementById('vehicleAxleRows');
         els.axleMeta = document.getElementById('vehicleAxleMeta');
+        els.weightSummary = document.getElementById('vehicleWeightSummary');
+        els.maxAllowedWeight = document.getElementById('vehicleMaxAllowedWeight');
+        els.grossWeight = document.getElementById('vehicleGrossWeight');
+        els.overWeight = document.getElementById('vehicleOverWeight');
     }
 
     function readInitialState() {
@@ -455,7 +459,7 @@
                 const serverMessage = body && typeof body.error === 'string' && body.error.trim()
                     ? body.error.trim()
                     : null;
-                showDashboardError(serverMessage || 'خطا در دریافت رکوردهای امروز؛ لطفاً دوباره تلاش کنید.');
+                showDashboardError(serverMessage || 'خطا در دریافت رکوردهای ۲۴ ساعت گذشته؛ لطفاً دوباره تلاش کنید.');
                 return;
             }
 
@@ -472,7 +476,7 @@
             if (seq !== state.requestSeq) {
                 return;
             }
-            showDashboardError('خطا در ارتباط با سرور برای دریافت رکوردهای امروز.');
+            showDashboardError('خطا در ارتباط با سرور برای دریافت رکوردهای ۲۴ ساعت گذشته.');
         } finally {
             if (seq !== state.requestSeq) {
                 return;
@@ -557,7 +561,7 @@
 
     function emptyTableMessage() {
         return state.dayTotal === 0
-            ? 'رکوردی برای امروز ثبت نشده است.'
+            ? 'رکوردی در ۲۴ ساعت گذشته ثبت نشده است.'
             : 'هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد.';
     }
 
@@ -628,14 +632,14 @@
         let text;
         if (state.totalCount === 0) {
             text = state.dayTotal === 0
-                ? 'رکوردی برای امروز ثبت نشده است'
+                ? 'رکوردی در ۲۴ ساعت گذشته ثبت نشده است'
                 : 'هیچ رکوردی مطابق جستجو یا فیلتر یافت نشد';
         } else {
             const start = ((state.page - 1) * state.pageSize) + 1;
             const end = Math.min(state.totalCount, state.page * state.pageSize);
             text = 'نمایش ' + formatInt(start) + ' تا ' + formatInt(end) + ' از ' + formatInt(state.totalCount) + ' رکورد';
             if (state.totalCount !== state.dayTotal) {
-                text += ' (کل امروز: ' + formatInt(state.dayTotal) + ')';
+                text += ' (کل ۲۴ ساعت گذشته: ' + formatInt(state.dayTotal) + ')';
             }
         }
         setText(els.summary, text);
@@ -687,7 +691,7 @@
         if (!els.pageError) {
             return;
         }
-        els.pageError.textContent = message || 'خطا در دریافت رکوردهای امروز؛ لطفاً دوباره تلاش کنید.';
+        els.pageError.textContent = message || 'خطا در دریافت رکوردهای ۲۴ ساعت گذشته؛ لطفاً دوباره تلاش کنید.';
         els.pageError.hidden = false;
     }
 
@@ -1419,6 +1423,8 @@
                 return;
             }
 
+            renderVehicleWeights(body);
+
             const sortedAxles = sortAxleRows(validAxles);
             // Vehicles.AxleCount is authoritative. Never render more rows than
             // the expected count, even if a response contains extra rows.
@@ -1486,6 +1492,7 @@
         if (els.axleEmpty) {
             els.axleEmpty.hidden = true;
         }
+        hideVehicleWeights();
         setAxleWarning(null);
         if (els.axleError) {
             els.axleError.textContent = message || AXLE_MESSAGES.serverError;
@@ -1552,30 +1559,38 @@
         });
     }
 
+    function renderVehicleWeights(details) {
+        const maxAllowedWeight = toPopupNumber(details && details.maxAllowedWeightForClass);
+        const grossWeight = details && details.grossWeight;
+        const overWeight = toPopupNumber(details && details.totalOverWeight);
+
+        setText(els.maxAllowedWeight, formatPopupNumber(maxAllowedWeight));
+        setText(els.grossWeight, formatNumber(grossWeight, 0));
+        setText(els.overWeight, formatPopupNumber(overWeight));
+        if (els.weightSummary) {
+            els.weightSummary.hidden = false;
+        }
+    }
+
+    function hideVehicleWeights() {
+        if (els.weightSummary) {
+            els.weightSummary.hidden = true;
+        }
+        setText(els.maxAllowedWeight, formatPopupNumber(0));
+        setText(els.grossWeight, formatPopupNumber(0));
+        setText(els.overWeight, formatPopupNumber(0));
+    }
+
     function renderAxleRows(axles) {
         if (!els.axleRows) {
             return;
         }
 
         els.axleRows.innerHTML = axles.map(function (axle) {
-            const overweight = axle.isOverweight === true;
-            const notOverweight = axle.isOverweight === false;
-            const overweightText = overweight
-                ? 'بله'
-                : notOverweight
-                    ? 'خیر'
-                    : '—';
-            const overweightHtml = overweight
-                ? '<span class="axle-overweight-badge">بله</span>'
-                : escapeHtml(overweightText);
-
-            return '<tr' + (overweight ? ' class="axle-row-overweight" data-overweight="true"' : '') + '>' +
-                '<td class="num">' + formatInt(axle.axleIndex) + '</td>' +
+            return '<tr>' +
+                '<td class="num">' + formatPopupInt(axle.axleIndex) + '</td>' +
                 '<td class="num">' + formatAxleNumber(axle.weight) + '</td>' +
-                '<td class="num">' + formatAxleNumber(axle.timeMs) + '</td>' +
-                '<td class="num">' + formatAxleNumber(axle.distance) + '</td>' +
                 '<td class="num">' + formatAxleNumber(axle.lengthToNext) + '</td>' +
-                '<td class="num axle-overweight-cell">' + overweightHtml + '</td>' +
                 '</tr>';
         }).join('');
     }
@@ -1583,16 +1598,14 @@
     function formatAxleMeta(plate, vehicleId, expectedCount, displayedCount, loaded) {
         const expectedText = !loaded
             ? 'در حال دریافت...'
-            : expectedCount === null
-                ? 'ثبت‌نشده'
-                : formatInt(expectedCount);
+            : formatPopupInt(expectedCount);
         const parts = [
             'پلاک: ' + (plate || '—'),
-            'شناسه خودرو: ' + formatInt(vehicleId),
+            'شناسه خودرو: ' + formatPopupInt(vehicleId),
             'تعداد محورهای مورد انتظار: ' + expectedText
         ];
         if (loaded) {
-            parts.push('تعداد محورهای نمایش‌داده‌شده: ' + formatInt(displayedCount || 0));
+            parts.push('تعداد محورهای نمایش‌داده‌شده: ' + formatPopupInt(displayedCount));
         }
         return parts.join(' • ');
     }
@@ -1613,6 +1626,7 @@
         if (els.axleContent) {
             els.axleContent.hidden = true;
         }
+        hideVehicleWeights();
         if (els.axleRows) {
             els.axleRows.innerHTML = '';
         }
@@ -1699,19 +1713,33 @@
         });
     }
 
-    function formatAxleNumber(value) {
-        if (value === null || value === undefined || value === '') {
-            return '—';
+    function toPopupNumber(value) {
+        if (value === null || value === undefined) {
+            return 0;
+        }
+
+        if (typeof value === 'string' && value.trim() === '') {
+            return 0;
         }
 
         const number = Number(value);
-        if (!Number.isFinite(number)) {
-            return '—';
-        }
+        return Number.isFinite(number) ? number : 0;
+    }
 
-        return number.toLocaleString('fa-IR', {
+    function formatPopupNumber(value) {
+        return toPopupNumber(value).toLocaleString('fa-IR', {
             maximumFractionDigits: 6
         });
+    }
+
+    function formatPopupInt(value) {
+        return Math.trunc(toPopupNumber(value)).toLocaleString('fa-IR', {
+            maximumFractionDigits: 0
+        });
+    }
+
+    function formatAxleNumber(value) {
+        return formatPopupNumber(value);
     }
 
     function formatTime(value) {

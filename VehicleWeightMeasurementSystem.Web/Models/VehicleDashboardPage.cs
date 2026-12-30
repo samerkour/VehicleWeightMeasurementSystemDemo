@@ -1,9 +1,10 @@
 namespace VehicleWeightMeasurementSystem.Web.Models;
 
 /// <summary>
-/// One server-paginated page of current-day dashboard rows. TotalCount is the
-/// count after the current search/filter is applied; DayTotalCount is always
-/// the unfiltered total for the current calendar day.
+/// One server-paginated page of rolling last-24-hours dashboard rows.
+/// TotalCount is the count after the current search/filter is applied;
+/// DayTotalCount is always the unfiltered total for the last 24 hours (the
+/// property name is kept for API compatibility).
 /// </summary>
 public sealed class VehicleDashboardPage
 {

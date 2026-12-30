@@ -389,6 +389,11 @@ public sealed class VehicleReportQuery : IVehicleReportQuery
             query = query.Where(vehicle => vehicle.Timestamp < toExclusive);
         }
 
+        if (filter.ToInclusive is DateTime toInclusive)
+        {
+            query = query.Where(vehicle => vehicle.Timestamp <= toInclusive);
+        }
+
         if (filter.LineId is int lineId)
         {
             query = query.Where(vehicle => vehicle.LineId == lineId);

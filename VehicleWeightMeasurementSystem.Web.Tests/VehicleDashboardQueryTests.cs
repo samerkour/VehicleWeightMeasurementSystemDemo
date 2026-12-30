@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using VehicleWeightMeasurementSystem.Web.Data;
 using VehicleWeightMeasurementSystem.Web.Models;
@@ -13,41 +14,47 @@ public sealed class VehicleDashboardQueryTests
     private const string OtherPlate = "۱۲ ایران ۳۴۵ ب ۶۷";
 
     [Fact]
-    public async Task GetCurrentDayPageAsync_UsesConfiguredLocalDayBoundaries()
+    public async Task GetCurrentDayPageAsync_UsesRollingLast24HoursInConfiguredTimezone()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
+        var now = clock.LocalNow;
+        var previousDayWithinWindow = now.Date.AddTicks(-1);
+        var olderThan24Hours = now.AddHours(-24).AddTicks(-1);
+        var future = now.AddMinutes(10);
 
         using var database = new MonitoringTestDatabase();
-        var olderDay = CreateVehicle(1, today.AddTicks(-1), StoredPlate);
         database.SeedVehicles(
-            olderDay,
-            CreateVehicle(2, today, StoredPlate),
-            CreateVehicle(3, today.AddHours(12), OtherPlate, crimeCodes: "2056"),
-            CreateVehicle(4, today.AddDays(1), StoredPlate),
-            CreateVehicle(5, today.AddHours(23).AddMinutes(59).AddSeconds(59), StoredPlate));
+            CreateVehicle(1, previousDayWithinWindow, StoredPlate),
+            CreateVehicle(2, olderThan24Hours, StoredPlate),
+            CreateVehicle(3, now.AddHours(-1), OtherPlate, crimeCodes: "2056"),
+            CreateVehicle(4, future, StoredPlate),
+            CreateVehicle(5, now.AddHours(-20), StoredPlate, crimeCodes: "2020"));
 
         var query = CreateDashboardQuery(database, clock);
         var page = await query.GetCurrentDayPageAsync(
             new VehicleDashboardQueryRequest { Page = 1, PageSize = 25 },
             CancellationToken.None);
 
-        Assert.Equal(new[] { 5, 3, 2 }, page.Items.Select(item => item.Id).ToArray());
+        Assert.Contains(page.Items, item => item.Id == 1);
+        Assert.DoesNotContain(page.Items, item => item.Id == 2);
+        Assert.Contains(page.Items, item => item.Id == 3);
+        Assert.DoesNotContain(page.Items, item => item.Id == 4);
+        Assert.Contains(page.Items, item => item.Id == 5);
         Assert.Equal(3, page.TotalCount);
         Assert.Equal(3, page.DayTotalCount);
         Assert.Equal(1, page.DaySpeedViolationCount);
-        Assert.Equal(0, page.DayWeightViolationCount);
+        Assert.Equal(1, page.DayWeightViolationCount);
         Assert.Equal(1, page.Page);
         Assert.Equal(25, page.PageSize);
         Assert.Equal(1, page.TotalPages);
+        Assert.True(page.Items.Zip(page.Items.Skip(1), (a, b) => a.Timestamp >= b.Timestamp).All(value => value));
     }
 
     [Fact]
     public async Task GetCurrentDayPageAsync_ServerPaginatesWithStableUniqueOrder()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
-        var timestamp = today.AddHours(10);
+        var timestamp = clock.LocalNow.AddHours(-1);
 
         using var database = new MonitoringTestDatabase();
         database.SeedVehicles(
@@ -97,15 +104,15 @@ public sealed class VehicleDashboardQueryTests
     public async Task GetCurrentDayPageAsync_AppliesPlateAndViolationFiltersAndReportsDayStats()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
+        var now = clock.LocalNow;
 
         using var database = new MonitoringTestDatabase();
         database.SeedVehicles(
-            CreateVehicle(1, today.AddHours(8), StoredPlate),
-            CreateVehicle(2, today.AddHours(9), OtherPlate, crimeCodes: "2056"),
-            CreateVehicle(3, today.AddHours(10), StoredPlate, crimeCodes: "2056,2020"),
-            CreateVehicle(4, today.AddDays(-1).AddHours(10), StoredPlate, crimeCodes: "2056"),
-            CreateVehicle(5, today.AddHours(11), StoredPlate, crimeCodes: "2020"));
+            CreateVehicle(1, now.AddMinutes(-50), StoredPlate),
+            CreateVehicle(2, now.AddMinutes(-40), OtherPlate, crimeCodes: "2056"),
+            CreateVehicle(3, now.AddMinutes(-30), StoredPlate, crimeCodes: "2056,2020"),
+            CreateVehicle(4, now.AddHours(-25), StoredPlate, crimeCodes: "2056"),
+            CreateVehicle(5, now.AddMinutes(-20), StoredPlate, crimeCodes: "2020"));
 
         var query = CreateDashboardQuery(database, clock);
         var plateFiltered = await query.GetCurrentDayPageAsync(
@@ -170,12 +177,12 @@ public sealed class VehicleDashboardQueryTests
     public async Task GetCurrentDayPageAsync_SwapsFirstAndLastSectionsForIndividualPartialAndEmptySearches()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
+        var now = clock.LocalNow;
 
         using var database = new MonitoringTestDatabase();
         database.SeedVehicles(
-            CreateVehicle(1, today.AddHours(8), StoredPlate),
-            CreateVehicle(2, today.AddHours(9), OtherPlate));
+            CreateVehicle(1, now.AddMinutes(-10), StoredPlate),
+            CreateVehicle(2, now.AddMinutes(-5), OtherPlate));
 
         var query = CreateDashboardQuery(database, clock);
 
@@ -225,7 +232,7 @@ public sealed class VehicleDashboardQueryTests
     public async Task GetCurrentDayPageAsync_MapsRowsAndAggregatesAxlesForCurrentPageOnly()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
+        var now = clock.LocalNow;
 
         using var database = new MonitoringTestDatabase();
         database.SeedLines(new LineRecord
@@ -236,9 +243,9 @@ public sealed class VehicleDashboardQueryTests
             IsActive = true
         });
         database.SeedVehicles(
-            CreateVehicle(1, today.AddHours(9), StoredPlate, crimeCodes: "2056,2020", axleCount: 2, lineId: 7),
-            CreateVehicle(2, today.AddHours(10), OtherPlate, axleCount: 4),
-            CreateVehicle(3, today.AddDays(-1).AddHours(10), StoredPlate, axleCount: 9));
+            CreateVehicle(1, now.AddHours(-2), StoredPlate, crimeCodes: "2056,2020", axleCount: 2, lineId: 7),
+            CreateVehicle(2, now.AddHours(-1), OtherPlate, axleCount: 4),
+            CreateVehicle(3, now.AddHours(-25), StoredPlate, axleCount: 9));
         database.SeedAxles(
             new AxleRecord { Id = 100, VehicleId = 1, AxleIndex = 1, Weight = 1000, IsOverweight = false },
             new AxleRecord { Id = 101, VehicleId = 1, AxleIndex = 2, Weight = 2000, IsOverweight = true },
@@ -272,13 +279,47 @@ public sealed class VehicleDashboardQueryTests
     }
 
     [Fact]
+    public async Task GetCurrentDayPageAsync_GrossWeightMatchesPopupAxleQueryForMultipleVehicles()
+    {
+        var clock = CreateClock();
+        var now = clock.LocalNow;
+
+        using var database = new MonitoringTestDatabase();
+        var first = CreateVehicle(1, now.AddMinutes(-2), StoredPlate);
+        first.TotalWeight = 12000.5;
+        first.TotalOverWeight = 250.25;
+        var second = CreateVehicle(2, now.AddMinutes(-1), OtherPlate);
+        second.TotalWeight = 18500;
+        second.TotalOverWeight = 900;
+        database.SeedVehicles(first, second);
+
+        var dashboardQuery = CreateDashboardQuery(database, clock);
+        var page = await dashboardQuery.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Page = 1, PageSize = 25 },
+            CancellationToken.None);
+        var axleQuery = new VehicleAxleQuery(database, NullLogger<VehicleAxleQuery>.Instance);
+        var firstPopup = await axleQuery.GetAxlesAsync(first.Id, CancellationToken.None);
+        var secondPopup = await axleQuery.GetAxlesAsync(second.Id, CancellationToken.None);
+
+        var dashboardRows = page.Items.ToDictionary(item => item.Id);
+        Assert.Equal(12000.5, dashboardRows[first.Id].GrossWeight);
+        Assert.Equal(first.TotalWeight, dashboardRows[first.Id].GrossWeight);
+        Assert.Equal(dashboardRows[first.Id].GrossWeight, firstPopup.GrossWeight);
+
+        Assert.Equal(18500, dashboardRows[second.Id].GrossWeight);
+        Assert.Equal(second.TotalWeight, dashboardRows[second.Id].GrossWeight);
+        Assert.Equal(dashboardRows[second.Id].GrossWeight, secondPopup.GrossWeight);
+        Assert.NotEqual(dashboardRows[first.Id].GrossWeight, dashboardRows[second.Id].GrossWeight);
+    }
+
+    [Fact]
     public async Task GetCurrentDayPageAsync_EmptyDayReturnsEmptyPageAndZeroStats()
     {
         var clock = CreateClock();
-        var today = clock.LocalNow.Date;
+        var now = clock.LocalNow;
 
         using var database = new MonitoringTestDatabase();
-        database.SeedVehicles(CreateVehicle(1, today.AddDays(-1), StoredPlate));
+        database.SeedVehicles(CreateVehicle(1, now.AddHours(-25), StoredPlate));
 
         var query = CreateDashboardQuery(database, clock);
         var page = await query.GetCurrentDayPageAsync(
@@ -292,17 +333,54 @@ public sealed class VehicleDashboardQueryTests
         Assert.Equal(1, page.Page);
     }
 
+    [Fact]
+    public async Task GetCurrentDayPageAsync_CapsPageSizeAtMaximumDashboardRows()
+    {
+        var clock = CreateClock();
+        var timestamp = clock.LocalNow.AddHours(-1);
+
+        using var database = new MonitoringTestDatabase();
+        database.SeedVehicles(
+            Enumerable.Range(1, 250)
+                .Select(id => CreateVehicle(id, timestamp, StoredPlate))
+                .ToArray());
+
+        var query = CreateDashboardQuery(database, clock, options =>
+        {
+            options.AllowedPageSizes = new[] { 500 };
+            options.DefaultPageSize = 500;
+        });
+
+        var firstPage = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Page = 1, PageSize = 500 },
+            CancellationToken.None);
+        var secondPage = await query.GetCurrentDayPageAsync(
+            new VehicleDashboardQueryRequest { Page = 2, PageSize = 500 },
+            CancellationToken.None);
+
+        Assert.Equal(200, firstPage.PageSize);
+        Assert.Equal(200, firstPage.Items.Count);
+        Assert.Equal(250, firstPage.TotalCount);
+        Assert.Equal(2, firstPage.TotalPages);
+        Assert.Equal(50, secondPage.Items.Count);
+        Assert.Equal(2, secondPage.Page);
+        Assert.Equal(250, firstPage.Items.Concat(secondPage.Items).Select(item => item.Id).Distinct().Count());
+    }
+
     private static ReportingClock CreateClock() =>
         new(Options.Create(new ReportingOptions { TimeZone = "Asia/Tehran" }));
 
     private static VehicleDashboardQuery CreateDashboardQuery(
         MonitoringTestDatabase database,
-        ReportingClock clock)
+        ReportingClock clock,
+        Action<ReportingOptions>? configure = null)
     {
-        var reportingOptions = Options.Create(new ReportingOptions { TimeZone = clock.TimeZoneId });
+        var reportingOptions = new ReportingOptions { TimeZone = clock.TimeZoneId };
+        configure?.Invoke(reportingOptions);
+        var options = Options.Create(reportingOptions);
         var codes = Options.Create(new ViolationCodeOptions());
-        var reports = new VehicleReportQuery(database, codes, reportingOptions);
-        var parser = new VehicleReportRequestParser(reportingOptions);
+        var reports = new VehicleReportQuery(database, codes, options);
+        var parser = new VehicleReportRequestParser(options);
         return new VehicleDashboardQuery(reports, parser, clock, codes, database);
     }
 

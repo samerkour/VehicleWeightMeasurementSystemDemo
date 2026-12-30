@@ -51,7 +51,15 @@ public sealed class VehicleAxleQuery : IVehicleAxleQuery
 
             var vehicle = await db.Vehicles.AsNoTracking()
                 .Where(item => item.Id == vehicleId)
-                .Select(item => new { item.Id, item.PlateNumber, item.AxleCount })
+                .Select(item => new
+                {
+                    item.Id,
+                    item.PlateNumber,
+                    item.AxleCount,
+                    item.MaxAllowedWeightForClass,
+                    item.TotalWeight,
+                    item.TotalOverWeight
+                })
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (vehicle is null)
@@ -74,7 +82,13 @@ public sealed class VehicleAxleQuery : IVehicleAxleQuery
                     vehicle.PlateNumber,
                     expectedAxleCount,
                     false,
-                    Array.Empty<VehicleAxleRow>());
+                    Array.Empty<VehicleAxleRow>())
+                {
+                    MaxAllowedWeightForClass = vehicle.MaxAllowedWeightForClass,
+                    TotalWeight = vehicle.TotalWeight,
+                    TotalOverWeight = vehicle.TotalOverWeight,
+                    GrossWeight = vehicle.TotalWeight
+                };
             }
 
             var axles = await db.Axles.AsNoTracking()
@@ -99,7 +113,13 @@ public sealed class VehicleAxleQuery : IVehicleAxleQuery
                 vehicle.PlateNumber,
                 expectedAxleCount,
                 axles.Count < expectedAxleCount.Value,
-                axles);
+                axles)
+            {
+                MaxAllowedWeightForClass = vehicle.MaxAllowedWeightForClass,
+                TotalWeight = vehicle.TotalWeight,
+                TotalOverWeight = vehicle.TotalOverWeight,
+                GrossWeight = vehicle.TotalWeight
+            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

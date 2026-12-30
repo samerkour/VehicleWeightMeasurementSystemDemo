@@ -1,9 +1,9 @@
 namespace VehicleWeightMeasurementSystem.Web.Models;
 
 /// <summary>
-/// Query parameters accepted by the Home dashboard current-day endpoint.
-/// The date range is never accepted from the browser; it is always calculated
-/// server-side from the configured reporting timezone.
+/// Query parameters accepted by the Home dashboard endpoint. The rolling
+/// 24-hour date range is never accepted from the browser; it is always
+/// calculated server-side from the configured reporting timezone.
 /// </summary>
 public sealed class VehicleDashboardQueryRequest
 {
