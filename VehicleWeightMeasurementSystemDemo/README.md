@@ -1,418 +1,314 @@
-# VehicleWeightMeasurementSystemDemo — WIM Capture, Classification, and Persistence
+# VehicleWeightMeasurementSystemDemo
 
-This document describes the verified behavior of the WinForms weighing and capture application. It is a source-level reference for the **vehicle classification algorithm** and for the surrounding fields that are calculated with it. It intentionally does not change or prescribe business rules; every rule below is traced to the current source files.
+WinForms application for capturing weigh-in-motion (WIM) records, associating camera snapshots and SATPA plate-recognition results, calculating vehicle classification/compliance fields, and persisting the result in SQL Server.
 
-> **Key distinction:** classification uses only **axle count** and **calibrated gross weight**. Weight-violation status, speed-violation status, `TotalOverWeight`, and `CrimeCodes` are calculated *after* classification by a separate compliance step. They are closely related, but they are not the same calculation.
+## Project scope
 
-## Scope
+- **Target:** .NET 10 Windows Forms (`net10.0-windows10.0.19041.0`).
+- **Input:** WIM serial frames, axle measurements, camera snapshots, and optional SATPA plate results.
+- **Persistence:** SQL Server tables including `Vehicles`, `Axles`, and `CameraPhotos`.
+- **Downstream integration:** `Vehicles.VehicleClass` is exposed as `CarClass13` by `dbo.vw_CameraFullData` for downstream consumers. This application does not itself send the Rahdari TTO/ITS payload.
 
-- **Project:** `VehicleWeightMeasurementSystemDemo/VehicleWeightMeasurementSystemDemo.csproj`
-- **Type / target:** WinForms `WinExe`, `net10.0-windows10.0.19041.0`
-- **Role:** reads WIM serial frames, associates a camera image and optional SATPA plate result, calculates classification and violation fields, and saves the pass to SQL Server (`dbo.Vehicles`, `dbo.Axles`, `dbo.CameraPhotos`).
-- **Not in this project:** the real-time Web dashboard (`VehicleWeightMeasurementSystem.Web`) and Rahdari TSO/ITS transmission (`RmtoSync`). The Demo project stores the 14-class code in `Vehicles.VehicleClass`; it does not send data to Rahdari.
+## Capture and evaluation workflow
 
----
+1. `SerialPortService` receives a WIM frame and `VehicleParser` creates a `VehicleDto`.
+2. `DistanceCalculator` calculates each axle's `Distance` position (meters) from vehicle speed and axle `TimeMs`.
+3. `MainForm` associates the pass with a snapshot and, when possible, invokes SATPA plate recognition.
+4. `PopulateComprehensiveFieldsAsync` populates plate confidence, plate direction, plate-read status, vehicle length, and speed type.
+5. `VehicleViolationEvaluator.Evaluate` calibrates gross weight, classifies the vehicle from axle count, ordered consecutive axle distances, and the calibrated total weight filtered by the configured `MaxAllowedWeightByClass`, assesses speed/weight compliance, and sets the class limits, overweight value, crime codes, and `Allowed` flag. Only a unique `Success` classification yields a `VehicleClass`; every other classification outcome leaves `VehicleClass` null.
+6. `SqlRepository.SaveAsync` persists the evaluated vehicle and axle information transactionally. A missing plate image does not discard the WIM weight record.
 
-## 1. Classification at a glance
+### Weight calibration
 
-| Question | Verified answer |
-|---|---|
-| What inputs choose the class? | `AxleCount` (falling back to `Axles.Count`) and the calibrated gross weight (`VehicleWeightCalibration.Apply(TotalWeight, weightAlpha)`). |
-| Are individual axle weights used? | Only indirectly: `VehicleParser` sums the six parsed axle weights to produce raw `TotalWeight`. The classifier does not inspect axle weights separately. |
-| Are axle distances, dimensions, speed, plate, line, or direction used? | No. `VehicleLen` is calculated from distances and stored, but it is not an input to `VehicleClassifier.Classify`. Speed is used later for speed-violation assessment. Plate status affects `Allowed`, not the class. |
-| What are the configured classification thresholds? | `SedanMaxWeight=1500`, `PickupMaxWeight=3500`, `LightTruckMaxWeight=6000`, `Truck3MaxWeight=18000`, `Truck4MaxWeight=24000` kg. |
-| Which classes can current rules produce? | `1, 2, 3, 4, 7, 8, 9, 10, 12, 14`. Classes `5, 6, 11, 13` exist in the 14-class taxonomy and limits table but are unreachable through the current switch. |
-| What does `null` mean? | `VehicleClassifier.Classify` returns `null` if `vehicle` or `settings` is `null`. In normal capture those inputs are non-null, so the switch always returns an integer class. |
-| Where is the class stored? | `Vehicles.VehicleClass`. The database view `dbo.vw_CameraFullData` exposes `v.VehicleClass AS CarClass13`; `RmtoSync` reads that alias/column later. |
+`VehicleWeightCalibration.Apply` calculates the calibrated gross weight using `WeightSettings:Alpha` and rounds it to an integer. The same calibrated value is passed to classification as its total-weight input, used for compliance assessment, and persisted as `Vehicles.TotalWeight`. Axle weights are also multiplied by the weight alpha during persistence; axle distances use `AxleSettings:Alpha`.
 
-Primary code:
+## Vehicle classification
 
-- `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleClassifier.cs:22-48`
-- `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleWeightCalibration.cs:20-26`
-- `VehicleWeightMeasurementSystemDemo/ApplicationLayer/Configuration/VehicleClassificationSettings.cs:25-60`
-- `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleViolationEvaluator.cs:16-42`
+Classification is deterministic and uses exactly three vehicle inputs:
 
----
+- `Vehicles.AxleCount` (must be `2..6`);
+- the ordered consecutive axle distances in meters, derived from the axle records;
+- the total vehicle weight in kilograms (validated as positive and finite), filtered against the existing configured `VehicleClassification:MaxAllowedWeightByClass` values.
 
-## 2. Measurement-to-class execution path
+The configured maximum weights are read from `VehicleClassificationSettings.MaxAllowedWeightByClass`; class thresholds are not duplicated or hardcoded in the classifier.
 
-### 2.1 Serial frame parsing
+These are the only vehicle inputs to classification. Speed, plate status, direction, line, body type, wheel count, and axle weights do not select or override a class. The evaluator passes the same calibrated total weight described under [Weight calibration](#weight-calibration) to both classification and compliance.
 
-`VehicleParser.Parse(raw)` splits the raw frame on commas and maps:
+The rules live in `Domain/Services/VehicleClassificationRules.cs`; there is one implementation in `Domain/Services/VehicleClassifier.cs`.
 
-| Frame position | Parsed field | Transformation |
-|---|---|---|
-| `parts[0]` | `ADC1` | string |
-| `parts[1]` | `ADC2` | string |
-| `parts[3]` | `Speed` | `double.Parse(...) / 10` (km/h) |
-| `parts[4]` | `LineId` | integer |
-| `parts[5]` | `AxleCount` | integer |
-| `parts[7]` through `parts[18]` | six axle records | six pairs of `(Weight, TimeMs)`, where `TimeMs = parse / 10`; `AxleIndex` is `1..6` |
-| `parts[18]` | `ADC3` | string (same index also holds the sixth axle time) |
-| `parts[19]` | `ADC4` | string |
+### Reference table (classes 1–14)
 
-`VehicleParser` always constructs **six** `AxleDto` entries, regardless of the declared `parts[5]` axle count. Raw `TotalWeight` is then set to `axles.Sum(a => a.Weight)`. There is no validation that `parts[5]` is between 1 and 6.
+Each bracket is an inclusive range in meters. Ranges are ordered: the first range is axle 1–2, the second is axle 2–3, and so on.
 
-Reference: `VehicleWeightMeasurementSystemDemo/ApplicationLayer/Parsing/VehicleParser.cs:13-55`
+| Class | Vehicle type | Axles | Ordered consecutive axle distances (m, inclusive) |
+|---:|---|---:|---|
+| 1 | Passenger car | 2 | `[2.3, 3.2]` |
+| 2 | Pickup | 2 | `[2.5, 3.8]` |
+| 3 | Light truck | 2 | `[3.0, 4.5]` |
+| 4 | Heavy truck (2 axles) | 2 | `[3.5, 6.0]` |
+| 5 | Bus (2 axles) | 2 | `[5.0, 7.5]` |
+| 6 | Bus (3 axles) | 3 | `[5.0, 7.0], [1.2, 2.0]` |
+| 7 | Truck (3 axles) | 3 | `[3.5, 5.5], [1.2, 1.8]` |
+| 8 | Semi-trailer (3 axles) | 3 | `[3.5, 5.0], [5.0, 9.0]` |
+| 9 | Truck (4 axles) | 4 | `[3.0, 5.5], [1.2, 2.0], [1.2, 2.0]` |
+| 10 | Semi-trailer (4 axles, 12 wheels) | 4 | `[3.0, 4.5], [5.0, 9.0], [1.2, 2.0]` |
+| 11 | Semi-trailer (4 axles, 14 wheels) | 4 | `[3.0, 4.5], [5.0, 9.0], [1.2, 2.0]` |
+| 12 | Semi-trailer (5 axles, 12 wheels) | 5 | `[3.0, 4.5], [5.0, 9.0], [1.2, 2.0], [1.2, 2.0]` |
+| 13 | Semi-trailer (5 axles, 18 wheels) | 5 | `[3.0, 4.5], [5.0, 9.0], [1.2, 2.0], [1.2, 2.0]` |
+| 14 | Semi-trailer (6 axles) | 6 | `[3.0, 4.5], [1.2, 2.0], [5.0, 9.0], [1.2, 2.0], [1.2, 2.0]` |
 
-### 2.2 Frame handling and plate readiness
+### Classification algorithm
 
-`MainForm.HandleSerialData` serializes frame processing through `_processingGate` and performs:
-
-1. `VehicleParser.Parse(raw)`; the `if (vehicle == null)` branch is effectively unreachable because `Parse` returns a new DTO or throws.
-2. `DistanceCalculator.CalculateDistances(vehicle)`.
-3. Updates the UI and waits for a snapshot image for `vehicle.LineId` (up to `SnapshotCamera:ImageWaitTimeoutMs`).
-4. If an image is ready, runs SATPA plate extraction and optionally saves the cropped plate image.
-5. Calls `PopulateComprehensiveFieldsAsync(vehicle, plate)`.
-6. Calls `SqlRepository.SaveAsync(vehicle, imagePath, plate, _axleAlpha, _alpha)`.
-
-If no image or plate is available, the pass is still sent to evaluation and persistence with an empty plate/`plateRead = false`; weight data is retained. The code comment at `MainForm.cs:702` explicitly says the record is saved even without an image so weight data is not lost.
-
-References: `VehicleWeightMeasurementSystemDemo/MainForm.cs:643-738`
-
-### 2.3 Evaluation and classification
-
-`PopulateComprehensiveFieldsAsync` prepares the fields consumed by the classifier and compliance service:
+The pure API is:
 
 ```csharp
-bool plateRead = plate != null && !string.IsNullOrEmpty(plate.PlateNumber);
-//&& plate.Confidence >= (_classificationSettings?.MinConfidence ?? 0.65f);  // commented out
-
-vehicle.PlateConfidence = plate?.Confidence;
-vehicle.PlateReadStatus = plateRead ? 1 : 0;
-vehicle.PlateReadAt = plateRead ? DateTime.Now : (DateTime?)null;
-vehicle.VehicleLen = VehicleClassifier.ComputeVehicleLength(vehicle);
-
-VehicleViolationEvaluator.Evaluate(
-    vehicle, _classificationSettings, _complianceService, _alpha, plateRead);
+VehicleClassificationResult VehicleClassifier.ClassifyVehicle(
+    int axleCount,
+    IReadOnlyList<decimal> axleDistances,
+    decimal totalWeight,
+    VehicleClassificationSettings? settings);
 ```
 
-Important details:
+An overload accepting `IReadOnlyDictionary<int, double>? maxAllowedWeightByClass` directly is also available. Compatibility overloads without configuration validate the remaining inputs and then return `MissingWeightConfiguration`; they never substitute hardcoded class limits.
 
-- `MinConfidence` (default `0.65`) exists in settings, but the confidence condition is **commented out**. In the current build, `plateRead` means only “plate number is non-empty”; confidence does not gate it.
-- `VehicleLen` is the rounded maximum non-null axle `Distance` (`ComputeVehicleLength`), where distances were calculated from speed and axle times. It is stored/displayed but is **not** used by `Classify`.
-- `VehicleViolationEvaluator` applies calibration, classification, compliance assessment, and `Allowed` in one place.
+1. Validate input in order: axle count is `2..6` (otherwise `UnsupportedAxleCount`), total weight is positive and within the supported numeric range in kilograms (otherwise `InvalidInput` with `TotalWeightValidated = false`), and the number of supplied distances is exactly `axleCount - 1` (missing distances return `MissingAxleDistance`; extra distances return `InvalidInput`); every supplied distance must be positive.
+2. Validate that `MaxAllowedWeightByClass` contains a positive, finite value for every class ID `1..14`; missing or invalid configuration returns `MissingWeightConfiguration`.
+3. Consider only reference rules whose axle count equals the input axle count.
+4. A rule matches when every ordered distance is greater than or equal to the rule minimum and less than or equal to the rule maximum (inclusive bounds). The exclusive boundaries in the unique two-axle regions below arise from overlap with adjacent inclusive rules, not from invented rules.
+5. If no axle-configuration rule matches, return `Unclassified`.
+6. Filter the axle-matched candidates by `totalWeight <= MaxAllowedWeightByClass[classId]`; weight is never used to override an axle-count or axle-distance mismatch. If no candidate remains eligible, return `WeightLimitExceeded`.
+7. If exactly one candidate remains, return `Success` with that class, vehicle type, and its configured maximum allowed weight.
+8. If multiple candidates remain, return `Ambiguous` (`VehicleClass = null`, `VehicleType = null`) with all remaining `CandidateClasses`. No candidate is guessed by highest/lowest limit, and no minimum weight thresholds are invented.
 
-References: `MainForm.cs:743-786`, `Domain/Services/VehicleClassifier.cs:53-67`
+### Result model and statuses
 
-### 2.4 Calibration, classification, and persistence
+`VehicleClassificationResult` exposes `Status`, nullable `VehicleClass`, `VehicleType` (only for a unique match), `CandidateClasses`, `TotalWeight`, nullable `MaximumAllowedWeight` (only for a unique match), `TotalWeightValidated`, `FailureReason`, and compatibility properties `IsSuccessful`/`IsAmbiguous` derived from `Status`.
 
-`VehicleViolationEvaluator.Evaluate` does the following in order:
+| Status | Meaning | `VehicleClass` / `VehicleType` | `CandidateClasses` |
+|---|---|---|---|
+| `Success` | Exactly one class remains eligible. | Populated | The selected class |
+| `Ambiguous` | Multiple classes remain eligible; no class is guessed. | Null | All remaining eligible classes |
+| `WeightLimitExceeded` | Axle-distance matches exist, but total weight exceeds every matching class maximum. | Null | Empty |
+| `Unclassified` | No class matches the axle count and ordered distances. | Null | Empty |
+| `UnsupportedAxleCount` | Axle count is outside `2..6`. | Null | Empty |
+| `MissingAxleDistance` | Axle records or distance values are missing (`NULL` is never converted to `0`). | Null | Empty |
+| `InvalidInput` | Required input is missing or invalid (weight, distances, indexes, duplicates, or numeric values). | Null | Empty |
+| `MissingWeightConfiguration` | `MaxAllowedWeightByClass` is absent, incomplete, or contains an invalid value. | Null | Empty |
 
-1. `effectiveWeightKg = VehicleWeightCalibration.Apply(vehicle.TotalWeight, weightAlpha)`
-2. `vehicle.VehicleClass = VehicleClassifier.Classify(vehicle, settings, effectiveWeightKg)`
-3. `assessment = compliance.Assess(vehicle.VehicleClass, vehicle.Speed, effectiveWeightKg)`
-4. Copies `TotalOverWeight`, `MaxAllowedWeightForClass`, `MaxAllowedSpeedForClass`, and formatted `CrimeCodes` onto the DTO.
-5. Sets `vehicle.Allowed = plateRead && assessment.IsCompliant`.
+`TotalWeight` is populated once weight validation succeeds; `TotalWeightValidated` indicates whether a valid positive weight was accepted. `MaximumAllowedWeight` is set only for `Success`. `IsSuccessful` is true only for `Success`, and `IsAmbiguous` is true only for `Ambiguous`.
 
-`SqlRepository.SaveAsync` applies the **same** `VehicleWeightCalibration.Apply(v.TotalWeight, weightAlpha)` when writing `Vehicles.TotalWeight`, so the stored gross weight, class, limits, overweight, and crime codes all describe the same calibrated weight. It stores the evaluated fields on `Vehicles`, creates `Axles`, and inserts a `CameraPhotos` row in a single transaction.
+The compatibility entry point `VehicleClassifier.Classify(VehicleDto, settings, effectiveWeightKg)` returns `int?` and returns the class only for `Success`; it returns `null` for every other status, including missing configuration. Configured `FallbackMode`/`FixedFallbackClass` values are not applied to guessed classification.
 
-References:
+### Distance semantics and source-data handling
 
-- `Domain/Services/VehicleViolationEvaluator.cs:16-42`
-- `Infrastructure/Persistence/SqlRepository.cs:314-437`
-- `MainForm.cs:700-714`
+`AxleDto.Distance` and `AxleEntity.Distance` are interpreted as cumulative positions in meters in physical axle order, not independent per-gap distances. The adapters:
 
----
+- order axle records by `AxleIndex` and do not rely on database or list row order;
+- require `AxleCount` explicitly; they do not fall back to `Axles.Count` when it is missing;
+- compute each consecutive axle distance as `position[i] - position[i - 1]`;
+- accept an explicitly supplied first-axle position of `0` (or any non-negative anchor) and require later cumulative positions to be strictly increasing;
+- ignore records with `AxleIndex > AxleCount`, because the WIM parser emits six axle slots regardless of the declared axle count;
+- return `MissingAxleDistance` when an axle record or its `Distance` is missing (`NULL` — including a persisted first-axle zero), never converting `NULL` to `0` and never guessing the missing gap;
+- reject duplicate `AxleIndex` records, invalid indexes (`<= 0`), null records, non-finite/negative cumulative positions, and non-increasing positions as `InvalidInput`;
+- convert stored `double` positions to `decimal` and round each cumulative position to 4 decimal places before range comparison, avoiding binary floating-point noise at inclusive boundaries.
 
-## 3. Classification rules
+### Weight eligibility and remaining ambiguities
 
-`VehicleClassifier.Classify` implementation (`Domain/Services/VehicleClassifier.cs:30-47`):
+The reference ranges overlap, and some classes are intentionally identical. Candidate classes are filtered using the existing configured `MaxAllowedWeightByClass` maximum per class:
 
-```csharp
-var axleCount = vehicle.AxleCount ?? vehicle.Axles.Count;
-var weight = effectiveWeightKg ?? vehicle.TotalWeight ?? 0;
+- **2-axle classes 1–5 overlap substantially.** Distance-only unique regions are class 1 for `[2.3, 2.5)`, class 4 for `(4.5, 5.0)`, and class 5 for `(6.0, 7.5]`. In overlap regions, candidates whose configured maximum is below the total weight are removed; if one candidate remains it is returned, and if several remain the result stays ambiguous. For example, classes 2 (3,500 kg) and 3 (6,000 kg) remain ambiguous at weights up to 3,500 kg; weights above 3,500 kg and up to 6,000 kg leave only class 3.
+- **Classes 10 and 11 have identical ranges** for 4 axles. They remain ambiguous up to class 10's 27,000 kg configured maximum; above 27,000 kg and up to 30,000 kg only class 11 remains eligible.
+- **Classes 12 and 13 have identical ranges** for 5 axles. They remain ambiguous up to class 12's 32,000 kg configured maximum; above 32,000 kg and up to 38,000 kg only class 13 remains eligible.
+- Classes 6, 7, 8, 9, and 14 can classify uniquely in their non-overlapping regions; overlapping combinations are filtered by the same maximum-weight rule.
+- Any vehicle above all configured maximums for its axle-distance matching classes returns `WeightLimitExceeded`; it is not reassigned to a heavier class. No minimum weight thresholds, highest/lowest-limit selection, or weight override of axle configuration is used.
 
-return axleCount switch
-{
-    1 => weight <= settings.PickupMaxWeight ? 1 : 2,
-    2 => weight switch
-    {
-        var w when w <= settings.SedanMaxWeight => 1,
-        var w when w <= settings.PickupMaxWeight => 2,
-        var w when w <= settings.LightTruckMaxWeight => 3,
-        _ => 4
-    },
-    3 => weight <= settings.Truck3MaxWeight ? 7 : 8,
-    4 => weight <= settings.Truck4MaxWeight ? 9 : 10,
-    5 => 12,
-    _ => 14
-};
-```
+Ambiguity remains whenever multiple axle-distance candidates stay within their respective configured maximums. `Thresholds.*` and `WeightViolationThresholdKg` are not used as classification thresholds; classification uses only `MaxAllowedWeightByClass` exactly as configured. Because the same limits also drive compliance, a classified pass cannot be above its selected class's configured maximum; an overweight record above every candidate maximum is `WeightLimitExceeded`/unclassified rather than assigned a guessed class, and compliance calculations were not changed.
 
-### 3.1 Decision table
+**Stored-data limitation (`MissingAxleDistance`):** the existing `SqlRepository` persistence maps a `Distance` of `0` to `NULL` when saving `Axles`. The classifier therefore returns the specific `MissingAxleDistance` status for a stored `NULL` first-axle or intermediate-axle distance; it does **not** convert `NULL` to `0`, reconstruct the distance, or guess a value. Persistence and database schema are unchanged.
 
-All comparisons are inclusive on the upper bound (`<=`). Crossing a boundary by any amount moves to the next class.
+**Acquisition investigation:** `VehicleParser` parses six axle slots, each with weight and `TimeMs` (`raw / 10`); `DistanceCalculator` computes each axle position as `round((speed / 3.6) * (TimeMs / 1000), 2)`, where speed is in km/h and the result is in meters. There is no separate raw first-axle spacing field or preserved zero-distance marker beyond `TimeMs`/computed `Distance`. Because `SqlRepository` also maps zero `TimeMs` to `NULL`, acquisition/storage does not provide a reliable independent value that can be reconstructed under the current data convention. Whether `0` should remain a valid stored first-axle anchor or be represented explicitly is an unresolved data-convention decision. Historical reclassification remains separate from current classification until that decision is approved.
 
-| Effective axle count | Calibrated gross weight (`weight`) | Class |
-|---:|---|---:|
-| 1 | `<= PickupMaxWeight` (default `3500`) | 1 |
-| 1 | `> PickupMaxWeight` | 2 |
-| 2 | `<= SedanMaxWeight` (default `1500`) | 1 |
-| 2 | `> SedanMaxWeight` and `<= PickupMaxWeight` (default `3500`) | 2 |
-| 2 | `> PickupMaxWeight` and `<= LightTruckMaxWeight` (default `6000`) | 3 |
-| 2 | `> LightTruckMaxWeight` | 4 |
-| 3 | `<= Truck3MaxWeight` (default `18000`) | 7 |
-| 3 | `> Truck3MaxWeight` | 8 |
-| 4 | `<= Truck4MaxWeight` (default `24000`) | 9 |
-| 4 | `> Truck4MaxWeight` | 10 |
-| 5 | any weight | 12 |
-| Any other value (`0`, negative, `6`, `7`, ... > 6) | any weight | 14 |
+### Configuration groups
 
-Weight is only consulted for axle counts 1–4. For 5 axles the result is always class 12, and for any other non-listed count (including 6+) it is always class 14.
+The `VehicleClassification` section in `appsettings.json` is the configuration source for classification maximum weights, compliance limits, and legacy/compatibility settings. The current grouped structure is:
 
-### 3.2 14-class taxonomy and configured limits
-
-Class names mirror the 14-class `CarClass13` taxonomy used by the central Rahdari/ITS service (`VehicleClassifier.cs` summary and `RmtoSync/Its/VehicleClass14Catalog.cs`). The per-class maximum weights below are the defaults in `VehicleClassificationSettings.MaxAllowedWeightByClass` and in the Demo `appsettings.json`. They are **weight-violation limits**, not classification thresholds.
-
-| Class | Name | Kind | Default `MaxAllowedWeightByClass` (kg) | Produced by current classifier? |
-|---:|---|---|---:|---|
-| 1 | Sedan / سواری | Light | 2200 | Yes |
-| 2 | Pickup / وانت | Light | 3500 | Yes |
-| 3 | 2-axle light truck / کامیون ۲محور سبک | Light | 6000 | Yes |
-| 4 | 2-axle heavy truck / کامیون ۲محور سنگین | Heavy | 10000 | Yes |
-| 5 | 2-axle bus / اتوبوس ۲محور | Heavy | 15000 | No |
-| 6 | 3-axle bus / اتوبوس ۳محور | Heavy | 23000 | No |
-| 7 | 3-axle truck / کامیون ۳محور | Heavy | 18000 | Yes |
-| 8 | 3-axle trailer / تریلر ۳محور | Heavy | 23000 | Yes |
-| 9 | 4-axle truck / کامیون ۴محور | Heavy | 24000 | Yes |
-| 10 | 4-axle, 12-wheel trailer / تریلر ۴محور ۱۲چرخ | Heavy | 27000 | Yes |
-| 11 | 4-axle, 14-wheel trailer / تریلر ۴محور ۱۴چرخ | Heavy | 30000 | No |
-| 12 | 5-axle, 12-wheel trailer / تریلر ۵محور ۱۲چرخ | Heavy | 32000 | Yes |
-| 13 | 5-axle, 18-wheel trailer / تریلر ۵محور ۱۸چرخ | Heavy | 38000 | No |
-| 14 | 6-axle trailer / تریلر ۶محور | Heavy | 40000 | Yes |
-
-Class 12 is also produced for a declared 5-axle vehicle with any weight; class 14 is produced for 6+ or otherwise unlisted counts, including 6-axle vehicles.
-
-### 3.3 Threshold settings
-
-`ApplicationLayer/Configuration/VehicleClassificationSettings.cs` defaults (committed `appsettings.json` values match):
-
-| Setting | Default | Used for |
-|---|---:|---|
-| `SedanMaxWeight` | 1500 kg | 2-axle upper bound for class 1 |
-| `PickupMaxWeight` | 3500 kg | 1-axle upper bound for class 1; 2-axle upper bound for class 2 |
-| `LightTruckMaxWeight` | 6000 kg | 2-axle upper bound for class 3; above it is class 4 |
-| `Truck3MaxWeight` | 18000 kg | 3-axle split between class 7 and class 8 |
-| `Truck4MaxWeight` | 24000 kg | 4-axle split between class 9 and class 10 |
-| `WeightViolationThresholdKg` | 44000 kg | Fallback per-class limit when a class is absent from `MaxAllowedWeightByClass` |
-| `LightVehicleSpeedViolationThresholdKmh` | 110 km/h | Speed limit for classes `<= 3` |
-| `HeavyVehicleSpeedViolationThresholdKmh` | 100 km/h | Speed limit for classes `> 3` |
-| `CrimeCodeSpeedViolation` | 2056 | Speed crime code |
-| `CrimeCodeWeightViolation` | 2020 | Weight crime code |
-| `MaxAllowedWeightByClass` | 14-entry dictionary | Per-class weight limits (table above) |
-
----
-
-## 4. Raw weight vs calibrated weight
-
-### 4.1 Calibration formula
-
-`VehicleWeightCalibration.Apply`:
-
-```csharp
-public static double? Apply(double? rawWeightKg, decimal alpha)
-{
-    if (rawWeightKg is not { } raw)
-        return null;
-
-    return (int)Math.Round((decimal)raw * alpha);
+```json
+"VehicleClassification": {
+  "Thresholds": {
+    "SedanMaxWeight": 1500,
+    "PickupMaxWeight": 3500,
+    "LightTruckMaxWeight": 6000,
+    "Truck3MaxWeight": 18000,
+    "Truck4MaxWeight": 24000,
+    "Truck5MaxWeight": 32000,
+    "Truck6MaxWeight": 40000,
+    "WeightViolationThresholdKg": 44000
+  },
+  "Settings": {
+    "ExpectedDirection": 1,
+    "MinConfidence": 0.65,
+    "SupportedAxleCounts": [1, 2, 3, 4, 5, 6],
+    "FallbackMode": "Unclassified",
+    "FixedFallbackClass": 1
+  },
+  "Speed": {
+    "SpeedTypeNone": 0,
+    "SpeedTypeInstant": 1,
+    "SpeedTypeAverage": 2,
+    "SpeedTypeInstantAndAverage": 3,
+    "HeavyVehicleThresholdKmh": 100,
+    "LightVehicleThresholdKmh": 110
+  },
+  "CrimeCodes": {
+    "SpeedViolation": 2056,
+    "WeightViolation": 2020
+  },
+  "Rules": [
+    { "Axles": 2, "BodyType": "PassengerCar", "VehicleClasss": 1 },
+    { "Axles": 2, "BodyType": "Pickup", "VehicleClasss": 2 },
+    { "Axles": 2, "BodyType": "Truck", "MaxWeight": "LightTruckMaxWeight", "VehicleClasss": 3 },
+    { "Axles": 2, "BodyType": "Truck", "MinWeightExclusive": "LightTruckMaxWeight", "VehicleClasss": 4 },
+    { "Axles": 2, "BodyType": "Bus", "VehicleClasss": 5 },
+    { "Axles": 3, "BodyType": "Bus", "VehicleClasss": 6 },
+    { "Axles": 3, "BodyType": "Truck", "VehicleClasss": 7 },
+    { "Axles": 3, "BodyType": "Trailer", "VehicleClasss": 8 },
+    { "Axles": 4, "BodyType": "Truck", "VehicleClasss": 9 },
+    { "Axles": 4, "BodyType": "Trailer", "WheelCount": 12, "VehicleClasss": 10 },
+    { "Axles": 4, "BodyType": "Trailer", "WheelCount": 14, "VehicleClasss": 11 },
+    { "Axles": 5, "BodyType": "Trailer", "WheelCount": 12, "VehicleClasss": 12 },
+    { "Axles": 5, "BodyType": "Trailer", "WheelCount": 18, "VehicleClasss": 13 },
+    { "Axles": 6, "BodyType": "Trailer", "VehicleClasss": 14 }
+  ],
+  "MaxAllowedWeightByClass": {
+    "1": 2200, "2": 3500, "3": 6000, "4": 10000,
+    "5": 15000, "6": 23000, "7": 18000, "8": 23000,
+    "9": 24000, "10": 27000, "11": 30000, "12": 32000,
+    "13": 38000, "14": 40000
+  }
 }
 ```
 
-- `WeightSettings:Alpha` defaults to `1.5m` and is also `1.5` in the committed Demo `appsettings.json`.
-- The result is rounded to an integer using `Math.Round(decimal)` and cast to `int`, then returned as `double?`.
-- Null raw weight remains `null`.
-- `VehicleViolationEvaluator` applies the calibration once and passes that calibrated value into `Classify` and then `Assess`.
-- `SqlRepository.SaveAsync` calls the same helper again for `Vehicles.TotalWeight`, so storage and evaluation agree.
+`VehicleClasss` is intentionally spelled with three trailing `s` characters in the supplied JSON and is mapped to the `VehicleClassificationRule.VehicleClasss` C# property. Keep the spelling consistent unless both the JSON and C# contract are deliberately migrated together.
 
-### 4.2 What is calibrated and where
-
-| Value | Stored/used behavior |
+| Group | Purpose and current use |
 |---|---|
-| `Vehicles.TotalWeight` | `VehicleWeightCalibration.Apply(v.TotalWeight, weightAlpha)` during `SaveAsync`. |
-| Classification weight | Same calibrated value passed into `Classify` by `VehicleViolationEvaluator`. |
-| Compliance weight / `TotalOverWeight` / weight crime code | Same calibrated value passed into `Assess`. |
-| `Axles.Weight` | Stored as `(int)Math.Round((decimal)a.Weight.Value * weightAlpha)` in `SaveAsync`. It is **not** individually inspected by `Classify`. |
-| `Axles.Distance` / `LengthToNext` | Multiplied by `axleAlpha` (`AxleSettings:Alpha`, default `1.0`) in `SaveAsync`; `0` becomes `null`. |
-| `VehicleLen` | Computed before evaluation from computed axle distances (`VehicleClassifier.ComputeVehicleLength`); not a classifier input. |
+| `Thresholds` | Legacy named kilogram thresholds; `WeightViolationThresholdKg` is a fallback limit for unclassified/direct compliance assessment. Not used as classification weight boundaries. |
+| `Settings.ExpectedDirection` | Used by `MainForm` to set `WrongDirection`. Not used by the classifier. |
+| `Settings.MinConfidence` | Used by `MainForm` to determine plate-read status and `Allowed`. Not used by the classifier. |
+| `Settings.SupportedAxleCounts` | Legacy configuration retained for compatibility. Classification always validates axle counts `2..6` from the reference table. |
+| `Settings.FallbackMode` / `FixedFallbackClass` | Legacy configuration retained for compatibility. The classifier never guesses a class on failure or ambiguity. |
+| `Speed` | Speed type identifiers and light/heavy speed limits used for compliance. |
+| `CrimeCodes` | Crime code identifiers used for speed and weight violations. Both configured codes must be positive when their corresponding violation is detected. |
+| `Rules` | Legacy ordered `BodyType`/`WheelCount`/weight-bound rules retained in configuration and DTO models; **not evaluated** by the new deterministic distance classifier. |
+| `MaxAllowedWeightByClass` | Maximum allowed gross weight for each class, in kilograms, used as the weight-eligibility maximum during classification and by compliance. Classification requires a positive, finite value for every class `1..14`; missing, zero, negative, non-finite, or out-of-range values return `MissingWeightConfiguration`. |
 
-> **Implementation nuance:** `SaveAsync` receives `axleAlpha` and `weightAlpha`. In the current source, axle **weights** use `weightAlpha`, while axle **distances** use `axleAlpha`. The `AxleSettings:Alpha` value therefore affects stored distances, not stored axle weights. This README documents the source behavior as-is.
+The legacy `Rules`, `BodyType`, and `WheelCount` properties are not inputs to classification now. No upstream source of body type or wheel count is required to classify a pass; axle count, ordered distances, and total weight filtered by `MaxAllowedWeightByClass` determine the result.
 
-Raw `TotalWeight` comes from summing the six parsed axle weights in `VehicleParser`. Consequently, changing `WeightSettings:Alpha` changes the effective gross weight used for class boundaries, limits, overweight, and persisted total. The derived raw-weight examples in tests show why this matters: raw `2626` kg on 2 axles would be class 2, but calibrated `3939` kg is class 3; raw `10170` kg on 2 axles would be class 4 only after calibration to `15255` kg.
+## Vehicle classes and configured weight limits
 
-References: `Domain/Services/VehicleWeightCalibration.cs`, `ApplicationLayer/Parsing/VehicleParser.cs:31-32`, `Infrastructure/Persistence/SqlRepository.cs:357-389`, `MainForm.cs:383-384`, `MainForm.cs:1577-1606`
+The values below reflect the current `appsettings.json`; configuration remains the source of truth. The configured class-to-weight limits are used both as maximum-weight eligibility filters during classification and as compliance limits. Classification does not fall back to a default when a class limit is missing or invalid.
 
----
+| Class | Vehicle type | Maximum allowed weight (kg) |
+|---:|---|---:|
+| 1 | Passenger car | 2,200 |
+| 2 | Pickup | 3,500 |
+| 3 | 2-axle light truck | 6,000 |
+| 4 | 2-axle heavy truck | 10,000 |
+| 5 | 2-axle bus | 15,000 |
+| 6 | 3-axle bus | 23,000 |
+| 7 | 3-axle truck | 18,000 |
+| 8 | 3-axle trailer | 23,000 |
+| 9 | 4-axle truck | 24,000 |
+| 10 | 4-axle, 12-wheel trailer | 27,000 |
+| 11 | 4-axle, 14-wheel trailer | 30,000 |
+| 12 | 5-axle, 12-wheel trailer | 32,000 |
+| 13 | 5-axle, 18-wheel trailer | 38,000 |
+| 14 | 6-axle trailer | 40,000 |
 
-## 5. Boundary and worked examples
+For direct compliance-service calls only, if a class key is absent from `MaxAllowedWeightByClass`, compliance falls back to `Thresholds.WeightViolationThresholdKg` (default 44,000 kg). Classification itself never uses that fallback and rejects incomplete configuration with `MissingWeightConfiguration`.
 
-### 5.1 Exact classification boundaries
+## Compliance rules
 
-The following cases are covered by `VehicleViolationCalculationTests.Classify_UsesExactBoundaries`:
+Compliance is evaluated after classification by `VehicleComplianceService`:
 
-| Axles | Calibrated gross weight (kg) | Class |
-|---:|---:|---:|
-| 2 | 1500 | 1 |
-| 2 | 1500.01 | 2 |
-| 2 | 3500 | 2 |
-| 2 | 3500.01 | 3 |
-| 2 | 6000 | 3 |
-| 2 | 6000.01 | 4 |
-| 3 | 18000 | 7 |
-| 3 | 18000.01 | 8 |
-| 4 | 24000 | 9 |
-| 4 | 24000.01 | 10 |
-| 5 | 34996 | 12 |
-| 6 | 44720 | 14 |
+- **Speed:** classes 1–3 use `Speed.LightVehicleThresholdKmh` (default 110 km/h); classes 4–14 use `Speed.HeavyVehicleThresholdKmh` (default 100 km/h). A violation occurs only when measured speed is strictly greater than the limit.
+- **Weight:** classes 1–3 violate when calibrated gross weight is strictly greater than the class limit. Classes 4–14 (including buses) violate when calibrated gross weight is strictly greater than 110% of the class limit.
+- **TotalOverWeight:** `max(0, calibrated gross weight - class weight limit)`. This can be positive without triggering a heavy-vehicle violation because of the 110% tolerance.
+- **Crime code order:** speed code (`2056` by default) is added before weight code (`2020`). No violation produces `CrimeCodes = null`.
+- **Unclassified:** a null or invalid class receives no guessed speed/weight violation. The assessment uses the configured fallback weight threshold and a speed limit of zero; `Allowed` remains false because the evaluator requires a valid class.
+- **Allowed:** true only when the plate is accepted, the class is valid, and neither speed nor weight violation is present.
 
-Additional classifier behaviors:
+## Settings UI and runtime updates
 
-- 1 axle at or below 3500 kg → class 1; above 3500 kg → class 2.
-- 5 axles is class 12 regardless of weight.
-- 0, negative, 6, or greater than 6 axles falls into the switch default → class 14.
-- `Classify_WithoutOverrideKeepsRawWeightForCompatibility`: if `effectiveWeightKg` is omitted, `Classify` uses `vehicle.TotalWeight` (or `0` if null) for backward compatibility. Production evaluation always supplies the calibrated value.
+The Vehicle Classification settings form currently edits:
 
-### 5.2 End-to-end examples with default `alpha = 1.5`
+- sedan, pickup, light-truck, three-axle truck, and four-axle truck thresholds;
+- expected direction and minimum confidence;
+- the 14 per-class maximum allowed weights.
 
-| Scene | Raw total (kg) | Calibrated total (kg) | Class | Limit (kg) | 110% heavy threshold (kg) | Speed (km/h) | Result |
-|---|---:|---:|---:|---:|---:|---:|---|
-| 2 axles, raw `2626` | 2626 | 3939 | 3 | 6000 | n/a (light: strict `> 6000`) | 80 | No violations; `TotalOverWeight=0`; `CrimeCodes=null`; `Allowed=true` if plate read |
-| 2 axles, raw `10170`, speeding | 10170 | 15255 | 4 | 10000 | 11000 | 120 | Speed and weight violations; `TotalOverWeight=5255`; `CrimeCodes="2056,2020"` |
-| 5 axles, raw `24000` | 24000 | 36000 | 12 | 32000 | 35200 | 70 | Weight violation only; `TotalOverWeight=4000`; `CrimeCodes="2020"` |
-| 2 axles, class 4 at exact 110% | — | 11000 | 4 | 10000 | 11000 | 80 | `TotalOverWeight=1000`, but **no** weight violation because `11000 > 11000` is false; `CrimeCodes=null`; compliant |
-| 2 axles, class 4 at 110% + 1 kg | — | 11001 | 4 | 10000 | 11000 | 80 | Weight violation; `CrimeCodes="2020"` |
+The form preserves the other loaded configuration values when saving. The save handler writes the `VehicleClassification` section to the deployed `appsettings.json`, reloads the section, and calls `IVehicleComplianceService.UpdateSettings`. Changes apply to subsequent records; historical database rows are not recalculated automatically.
 
-For the unread-plate case (`plateRead=false`), `Allowed` is `false` even when both speed and weight are compliant. For an unread-plate pass, the class, limits, `TotalOverWeight`, and crime codes are still calculated.
+> **Note:** the settings form currently accepts non-negative class weights, including `0`, while classification requires every class weight to be strictly positive. Setting any class maximum to `0` will make subsequent classifications return `MissingWeightConfiguration`; use positive values for all 14 classes.
 
----
+The form does not currently expose every new configuration property. In particular, `Truck5MaxWeight`, `Truck6MaxWeight`, `WeightViolationThresholdKg`, `SupportedAxleCounts`, `FallbackMode`, `FixedFallbackClass`, speed type identifiers, speed limits, crime codes, and rule definitions are not editable through this form. Edit these values in `appsettings.json` or extend the form deliberately. Classification distance ranges are code-defined in `VehicleClassificationRules.cs` and are not currently externalized to configuration.
 
-## 6. Weight-violation calculation (separate from classification)
+## Key source files
 
-Once `VehicleClass` is known, `VehicleComplianceService.Assess` calculates:
-
-### 6.1 Limits
-
-- **Weight limit:** `GetMaxAllowedWeightForClass(cls)` looks up `MaxAllowedWeightByClass[cls]`. If the class key is missing, it falls back to `WeightViolationThresholdKg` (`44000` by default).
-- **Speed limit:** classes `<= 3` are light and use `LightVehicleSpeedViolationThresholdKmh` (`110` default); classes `> 3` are heavy and use `HeavyVehicleSpeedViolationThresholdKmh` (`100` default).
-- If `vehicleClass` is `null` inside `Assess`, it defaults to `LightVehicleClassMax` = class `3`. (In normal capture `Evaluate` passes the non-null class from the classifier. If a null class ever reaches `Evaluate`, note that `Assess` uses class 3 while `Evaluate` does not overwrite `vehicle.VehicleClass` with the fallback value.)
-- Null speed and null weight are treated as `0` for assessment.
-
-### 6.2 Overweight and violation rules
-
-| Field / rule | Formula / condition |
+| Responsibility | File |
 |---|---|
-| `TotalOverWeight` | `Math.Max(0, weight - maxAllowedWeightForClass)` (kg). This is calculated for every pass, even when it does not meet the violation rule. |
-| Speed violation | `speed > maxAllowedSpeedForClass` (strictly greater). |
-| Weight violation, classes **4–14** (heavy) | `weight > maxAllowedWeightForClass * 1.10m` (strictly greater than 110%). Exactly 110% is **not** a violation. |
-| Weight violation, classes **1–3** and any other class outside 4–14 | `weight > maxAllowedWeightForClass` (strictly greater). |
-| `CrimeCodes` order | Speed code first (`2056` default), then weight code (`2020` default). Stored as comma-separated text, or `null` when there are no codes. |
-| `Allowed` | `plateRead && !SpeedViolation && !WeightViolation`. |
-| Invalid crime code | If a triggered violation has a configured code `<= 0`, `Assess` throws `InvalidOperationException` instead of persisting `0`. |
+| Configuration contracts | `ApplicationLayer/Configuration/VehicleClassificationSettings.cs` |
+| WIM frame parsing | `ApplicationLayer/Parsing/VehicleParser.cs` |
+| Vehicle DTO and classification inputs | `Domain/Weighing/VehicleDto.cs`, `Domain/Weighing/AxleDto.cs` |
+| Classification reference table (classes 1–14) | `Domain/Services/VehicleClassificationRules.cs` |
+| Classification result model | `Domain/Services/VehicleClassificationResult.cs` |
+| Deterministic classification and adapters | `Domain/Services/VehicleClassifier.cs` |
+| Distance calculation | `Domain/Services/DistanceCalculator.cs` |
+| Weight calibration | `Domain/Services/VehicleWeightCalibration.cs` |
+| Classification/compliance orchestration | `Domain/Services/VehicleViolationEvaluator.cs` |
+| Speed and weight compliance | `Domain/Services/VehicleComplianceService.cs` |
+| Capture and comprehensive-field population | `MainForm.cs` (`HandleSerialData`, `PopulateComprehensiveFieldsAsync`) |
+| Settings UI | `VehicleClassificationSettingsForm.cs` |
+| Startup configuration and dependency injection | `Program.cs` |
+| SQL persistence | `Infrastructure/Persistence/SqlRepository.cs` |
 
-References: `Domain/Services/VehicleComplianceService.cs:85-190`, `Domain/Services/VehicleViolationEvaluator.cs:30-40`
+## Build and run
 
-### 6.3 Violation examples and boundaries
+Requirements:
 
-- Speed: class 1 at exactly `110` km/h is compliant; at `110.1` km/h it gets the speed code. Class 4 at exactly `100` km/h is compliant; class 4 at `100.1` (heavy limit) gets the speed code.
-- Light weight: class 1 at `2200` kg is compliant; at `2200.1` kg it gets the weight code.
-- Heavy weight: class 4 at `11000` kg (exactly `10000 * 110%`) is compliant; at `11000.1` kg it gets the weight code.
-- Buses: class 5 (`limit 15000`, 110% = `16500`) and class 6 (`limit 23000`, 110% = `25300`) follow the heavy rule even though buses cannot currently be produced by the Demo classifier. These limits/rules are tested directly against `VehicleComplianceService`.
-- Unknown classes `0` and `15` fall back to `44000` kg and the strict `> 44000` lightweight rule; both are covered by `WeightViolationRuleTests`.
-- `TotalOverWeight` can be positive without a weight violation on a heavy class. Do not infer `WeightViolation` from `TotalOverWeight > 0` alone.
+- Windows with the .NET 10 SDK and Windows Desktop targeting support;
+- SQL Server reachable through `ConnectionStrings:DefaultConnection`;
+- configured WIM serial port and camera/SATPA settings as required by the deployment.
 
-### 6.4 Other fields populated in the same step
-
-`PopulateComprehensiveFieldsAsync` also sets, outside the classifier:
-
-- `PlateReadStatus` (`1`/`0`), `PlateConfidence`, `PlateReadAt`.
-- `WrongDirection = plate.Direction != 0 && plate.Direction != ExpectedDirection` (default expected `1`); this does not affect `Allowed`.
-- `SpeedType = Speed > 0 ? SpeedTypeInstant (1) : SpeedTypeNone (0)`.
-- Latitude/longitude from the geolocation service when not already set.
-
-References: `MainForm.cs:747-780`, `VehicleClassificationSettings.cs:10-38`
-
----
-
-## 7. Exceptions, fallbacks, and failure behavior
-
-| Situation | Verified behavior |
-|---|---|
-| `vehicle == null` or `settings == null` in `VehicleClassifier.Classify` | Returns `null`. In `VehicleComplianceService.Assess`, a null class is treated as class `3` for limit/rule lookup; `Evaluate` itself requires non-null `vehicle` and `compliance` (throws `ArgumentNullException`). |
-| Null calibrated weight | `VehicleWeightCalibration.Apply(null, alpha)` returns `null`; `Classify` falls back to `vehicle.TotalWeight ?? 0`; `Assess` treats null weight as `0`. |
-| `VehicleDto.AxleCount` is null | Classifier uses `vehicle.Axles.Count`. The serial parser sets `AxleCount` with `int.Parse` and always creates six axle entries, so a DTO with a null `AxleCount` and those six entries would fall to `6` axles → class `14`. |
-| Serial parser always adds six axle DTOs | Even when `parts[5]` declares fewer than six, the classifier uses the non-null `AxleCount` first; the extra parsed axle weights still contribute to raw `TotalWeight` via `Axles.Sum`. |
-| Malformed/short/non-numeric serial frame | `VehicleParser.Parse` throws (`IndexOutOfRangeException`/`FormatException`); the outer `HandleSerialData` catch logs the error and no evaluation or persistence occurs for that frame. |
-| No image or no plate | Evaluation still runs with `plateRead=false`; record is still persisted when `SaveAsync` succeeds. `PlateReadStatus=0`, `Allowed=false` even if compliant. |
-| Evaluation throws (for example, triggered violation with non-positive configured crime code) | `PopulateComprehensiveFieldsAsync` catches and logs a warning. `SaveAsync` is still called, so the pass may be persisted with partially populated fields alongside the calibrated weight/axles. Fields assigned before the failure remain set (for example `VehicleClass` is already set when `Assess` throws on a bad crime code), while later fields remain at defaults (`Allowed=null`, `CrimeCodes=null`, limit/overweight `0`). |
-| Database save fails | `SaveAsync` rolls back its transaction and rethrows; `HandleSerialData` logs the failure and continues processing later frames. |
-| Settings changed in UI | `VehicleClassificationSettingsForm` saves editable keys to `AppContext.BaseDirectory/appsettings.json`, reloads `_classificationSettings`, and calls `_complianceService.UpdateSettings`. Existing rows are not recalculated; the new rules apply to subsequent records. |
-| `MaxAllowedWeightByClass` missing a class | Falls back to `WeightViolationThresholdKg` (`44000` default), not zero. |
-| `CrimeCodes` formatting | No violations → `null`; otherwise comma-separated IDs with speed before weight, e.g. `"2056"`, `"2020"`, `"2056,2020"`. |
-
-References: `VehicleClassifier.cs:27-31`, `VehicleComplianceService.cs:143-160`, `VehicleViolationEvaluator.cs:23-40`, `MainForm.cs:654-733`, `MainForm.cs:743-785`, `MainForm.cs:1613-1671`, `SqlRepository.cs:321-436`
-
----
-
-## 8. Downstream consumption and Rahdari mapping
-
-The Demo project is the producer of `Vehicles.VehicleClass`; it does **not** directly assign `CarClass13` or Rahdari `vEHICLECLASS`.
-
-- The database view `dbo.vw_CameraFullData` exposes `v.VehicleClass AS CarClass13` (and `v.PlateConfidence AS OcrScore`), so the stored Demo class appears as `CarClass13` to downstream readers. See `Database/AlignCameraPhotoSchema.sql` view definition and the Demo migrations that maintain the view.
-- `RmtoSync` resolves the class from `CarClass13` first, then `VehicleClass`. If neither is a valid `1..14`:
-  - when `Rahdari:AnprOnlyStation` is `true`, it uses `Rahdari:DefaultCarClass13` (default `1`);
-  - otherwise it throws `RahdariSendException` (invalid car classification) rather than guessing on a full-station record.
-- It maps the 14-class code to the two-value `vEHICLECLASS` field: classes `1–3` → light (`1`), classes `4–14` → heavy (`2`). It also sends `CarClass13`; `CarClass15` is populated for heavy classes (`IsHeavy`) and left null for light classes.
-- Speed/weight violation codes from `Vehicles.CrimeCodes` are used downstream by `RmtoSync` in the TTO payload; the mapping and send behavior are owned by `RmtoSync`, not this Demo project.
-
-References: `RmtoSync/Services/TtoPayloadFactory.cs:42-98`, `RmtoSync/Services/TtoPayloadFactory.cs:138-162`, `RmtoSync/Its/VehicleClass14Catalog.cs:22-50`
-
----
-
-## 9. Configuration and tests
-
-### 9.1 Configuration
-
-- Demo loads `appsettings.json` from `AppContext.BaseDirectory` (`Program.cs:30-33`). The project copies its `appsettings.json` to output (`CopyToOutputDirectory=Always`).
-- Classification settings are bound from the `VehicleClassification` section (`Program.cs:134-141`):
-  - initial thresholds and limit dictionary from JSON;
-  - the `VehicleClassificationSettingsForm` edits the five classification thresholds, expected direction, minimum confidence, and per-class maximum weights; the save handler preserves unedited keys (such as speed thresholds and crime codes) and writes the deployed output `appsettings.json`.
-- Runtime settings changes affect subsequent records after `UpdateSettings`; they do not rewrite historical rows. `Database/RecalculateCrimeCodes.sql` exists for controlled historical recalculation and defaults to dry-run.
-  - **Before using that script, review its weight rule:** the current script still embeds an extra bus floor (`classes 5–6` also require `TotalWeight > 20,000 kg`) that is no longer present in `VehicleComplianceService`. Current C# behavior applies the same strict `> 110%` rule to all classes `4–14`, including buses; tests explicitly assert the old 20,000 kg floor is gone.
-- Do not copy real database/camera credentials from configuration files into documentation or source comments. Use placeholders and secure deployment configuration.
-
-### 9.2 Automated tests
-
-`VehicleWeightMeasurementSystemDemo.Tests` exists on disk but is **not listed in `VehicleWeightMeasurementSystemDemo.slnx`**; run its project path explicitly:
+Build from the project directory:
 
 ```powershell
-dotnet test VehicleWeightMeasurementSystemDemo.Tests/VehicleWeightMeasurementSystemDemo.Tests.csproj
+dotnet restore
+dotnet build VehicleWeightMeasurementSystemDemo.csproj
 ```
 
-Most relevant test files:
+Run:
 
-- `VehicleWeightMeasurementSystemDemo.Tests/VehicleViolationCalculationTests.cs` — calibration rounding, calibrated-weight classification, exact class boundaries, calibrated violation codes, reclassification speed-limit effect, `Allowed`, invalid crime codes, settings reload, config binding.
-- `VehicleWeightMeasurementSystemDemo.Tests/WeightViolationRuleTests.cs` — heavy 110% threshold (bus classes included), light strict-threshold rule, unknown classes, code ordering.
-- `VehicleWeightMeasurementSystemDemo.Tests/VehicleComplianceServiceTests.cs` — direct compliance service rules.
-- `VehicleWeightMeasurementSystemDemo.Tests/CrimeCodePersistenceTests.cs` — crime-code persistence behavior.
+```powershell
+dotnet run --project VehicleWeightMeasurementSystemDemo.csproj
+```
 
----
+The application loads `appsettings.json` from `AppContext.BaseDirectory`. The project is configured to copy the settings file to the output directory. Protect deployment credentials and do not commit real database or camera passwords.
 
-## 10. Code reference map
+## Testing
 
-| Concern | Source |
-|---|---|
-| Parse raw serial frame; sum six axle weights | `VehicleWeightMeasurementSystemDemo/ApplicationLayer/Parsing/VehicleParser.cs:13-55` |
-| Calculate per-axle distances | `VehicleWeightMeasurementSystemDemo/Domain/Services/DistanceCalculator.cs:10-22` |
-| Classify by axle count + calibrated weight | `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleClassifier.cs:22-48` |
-| Compute `VehicleLen` | `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleClassifier.cs:53-67` |
-| Apply `WeightSettings:Alpha` and round | `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleWeightCalibration.cs:20-26` |
-| Classification + compliance orchestration | `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleViolationEvaluator.cs:16-42` |
-| Per-class limits, 110% rule, speed rule, crime codes | `VehicleWeightMeasurementSystemDemo/Domain/Services/VehicleComplianceService.cs:68-190` |
-| Defaults and per-class limit dictionary | `VehicleWeightMeasurementSystemDemo/ApplicationLayer/Configuration/VehicleClassificationSettings.cs:7-61` |
-| Serial handler and comprehensive-field population | `VehicleWeightMeasurementSystemDemo/MainForm.cs:643-786` |
-| Settings reload / compliance update | `VehicleWeightMeasurementSystemDemo/MainForm.cs:1613-1671` |
-| Transactional persistence | `VehicleWeightMeasurementSystemDemo/Infrastructure/Persistence/SqlRepository.cs:314-437` |
-| Startup migrations / DI binding | `VehicleWeightMeasurementSystemDemo/Program.cs:25-166` |
-| Downstream class resolution and Rahdari mapping | `RmtoSync/Services/TtoPayloadFactory.cs:42-162`, `RmtoSync/Its/VehicleClass14Catalog.cs:22-50` |
-| Database view / schema alignment | `Database/AlignCameraPhotoSchema.sql` |
+The test project is not included in `VehicleWeightMeasurementSystemDemo.slnx`; run it explicitly by project path from the repository root:
+
+```powershell
+dotnet test VehicleWeightMeasurementSystemDemo.Tests\VehicleWeightMeasurementSystemDemo.Tests.csproj
+```
+
+The tests cover the 14-class reference table, inclusive distance boundaries, ordered/cumulative distance handling, all classification statuses, missing and invalid maximum-weight configuration, weight-eligibility filtering, DTO and stored-record adapters, and evaluator/compliance integration.
+
+## Operational notes
+
+- Database migrations are attempted during startup. If SQL Server is unavailable, the application logs the condition and continues with file-only logging; database-backed capture/persistence still requires a working database connection.
+- A settings change affects new records only. Historical records require a separately reviewed and controlled recalculation process.
+- Classification is only as reliable as the captured axle count, ordered axle distance positions, and calibrated total weight. Missing axle distances return `MissingAxleDistance`; duplicate, non-monotonic, or invalid axle data returns `InvalidInput`; an absent, incomplete, or invalid `MaxAllowedWeightByClass` map returns `MissingWeightConfiguration`. All leave the record unclassified rather than guessing a class.
+- Ambiguous matches remaining after `MaxAllowedWeightByClass` filtering (such as overlapping 2-axle classes both below their maximums, classes 10/11 at or below 27,000 kg, and classes 12/13 at or below 32,000 kg) remain unclassified; weights above all matching class maximums return `WeightLimitExceeded`.
+- The compatibility wrapper `VehicleClassifier.Classify` returns `int?` and yields a class only for `Success`; all other outcomes return `null`. The full `VehicleClassificationResult` status is available from the `ClassifyVehicle` methods.
+- No source-level claim of successful build or test execution is made by this README; run the commands above in the target Windows/.NET environment.

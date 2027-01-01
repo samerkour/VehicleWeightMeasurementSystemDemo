@@ -36,7 +36,7 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Services
 
             // A pass is "allowed" only when the plate was read AND the class limits
             // are respected. The recovery script applies the same rule.
-            vehicle.Allowed = plateRead && assessment.IsCompliant;
+            vehicle.Allowed = plateRead && vehicle.VehicleClass.HasValue && assessment.IsCompliant;
 
             return assessment;
         }

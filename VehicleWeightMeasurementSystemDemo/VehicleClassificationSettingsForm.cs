@@ -6,6 +6,7 @@ namespace VehicleWeightMeasurementSystemDemo
     public partial class VehicleClassificationSettingsForm : Form
     {
         public VehicleClassificationSettings Settings { get; private set; }
+        private VehicleClassificationSettings _originalSettings = new();
 
         public VehicleClassificationSettingsForm(VehicleClassificationSettings settings)
         {
@@ -17,14 +18,15 @@ namespace VehicleWeightMeasurementSystemDemo
 
         private void LoadSettings(VehicleClassificationSettings settings)
         {
-            nudSedan.Value = Clamp(settings.SedanMaxWeight);
-            nudPickup.Value = Clamp(settings.PickupMaxWeight);
-            nudLightTruck.Value = Clamp(settings.LightTruckMaxWeight);
-            nudTruck3.Value = Clamp(settings.Truck3MaxWeight);
-            nudTruck4.Value = Clamp(settings.Truck4MaxWeight);
+            _originalSettings = settings;
+            nudSedan.Value = Clamp(settings.Thresholds.SedanMaxWeight);
+            nudPickup.Value = Clamp(settings.Thresholds.PickupMaxWeight);
+            nudLightTruck.Value = Clamp(settings.Thresholds.LightTruckMaxWeight);
+            nudTruck3.Value = Clamp(settings.Thresholds.Truck3MaxWeight);
+            nudTruck4.Value = Clamp(settings.Thresholds.Truck4MaxWeight);
 
-            nudExpectedDirection.Value = settings.ExpectedDirection == 2 ? 2 : 1;
-            nudMinConfidence.Value = (decimal)Math.Clamp(settings.MinConfidence, 0.0f, 1.0f);
+            nudExpectedDirection.Value = settings.Settings.ExpectedDirection == 2 ? 2 : 1;
+            nudMinConfidence.Value = (decimal)Math.Clamp(settings.Settings.MinConfidence, 0.0f, 1.0f);
 
             dgvClassWeights.Rows.Clear();
             for (int cls = 1; cls <= 14; cls++)
@@ -97,17 +99,16 @@ namespace VehicleWeightMeasurementSystemDemo
                 weights[cls] = val;
             }
 
-            Settings = new VehicleClassificationSettings
-            {
-                SedanMaxWeight = (double)nudSedan.Value,
-                PickupMaxWeight = (double)nudPickup.Value,
-                LightTruckMaxWeight = (double)nudLightTruck.Value,
-                Truck3MaxWeight = (double)nudTruck3.Value,
-                Truck4MaxWeight = (double)nudTruck4.Value,
-                ExpectedDirection = (byte)nudExpectedDirection.Value,
-                MinConfidence = (float)nudMinConfidence.Value,
-                MaxAllowedWeightByClass = weights
-            };
+            var updated = _originalSettings;
+            updated.Thresholds.SedanMaxWeight = (double)nudSedan.Value;
+            updated.Thresholds.PickupMaxWeight = (double)nudPickup.Value;
+            updated.Thresholds.LightTruckMaxWeight = (double)nudLightTruck.Value;
+            updated.Thresholds.Truck3MaxWeight = (double)nudTruck3.Value;
+            updated.Thresholds.Truck4MaxWeight = (double)nudTruck4.Value;
+            updated.Settings.ExpectedDirection = (byte)nudExpectedDirection.Value;
+            updated.Settings.MinConfidence = (float)nudMinConfidence.Value;
+            updated.MaxAllowedWeightByClass = weights;
+            Settings = updated;
 
             DialogResult = DialogResult.OK;
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -16,6 +16,12 @@ namespace VehicleWeightMeasurementSystemDemo.Domain.Weighing
         public int LineId { get; set; }
         public string? LineName { get; set; }
         public int? AxleCount { get; set; }
+
+        /// <summary>Body type supplied by an upstream classifier/operator (PassengerCar, Pickup, Truck, Bus, Trailer).</summary>
+        public string? BodyType { get; set; }
+        /// <summary>Total wheel count when available from an upstream source.</summary>
+        public int? WheelCount { get; set; }
+        public byte? DetectedDirection { get; set; }
 
         public string? ADC1 { get; set; }
         public string? ADC2 { get; set; }

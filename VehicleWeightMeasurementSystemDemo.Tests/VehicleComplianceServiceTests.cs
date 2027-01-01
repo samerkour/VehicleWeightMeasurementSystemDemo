@@ -21,11 +21,20 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         {
             return new VehicleClassificationSettings
             {
-                WeightViolationThresholdKg = weightThresholdKg,
-                LightVehicleSpeedViolationThresholdKmh = lightKmh,
-                HeavyVehicleSpeedViolationThresholdKmh = heavyKmh,
-                CrimeCodeSpeedViolation = speedCrime,
-                CrimeCodeWeightViolation = weightCrime,
+                Thresholds = new ThresholdSettings
+                {
+                    WeightViolationThresholdKg = weightThresholdKg
+                },
+                Speed = new SpeedSettings
+                {
+                    LightVehicleThresholdKmh = lightKmh,
+                    HeavyVehicleThresholdKmh = heavyKmh
+                },
+                CrimeCodes = new CrimeCodeSettings
+                {
+                    SpeedViolation = speedCrime,
+                    WeightViolation = weightCrime
+                },
                 MaxAllowedWeightByClass = new()
                 {
                     [1] = 2200,   // سواری
@@ -113,12 +122,12 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Fact]
-        public void GetMaxAllowedSpeedForClass_UnknownClass_TreatedAsLight()
+        public void GetMaxAllowedSpeedForClass_UnknownClass_UsesHeavyThreshold()
         {
             var service = new VehicleComplianceService(CreateSettings(lightKmh: 110, heavyKmh: 100));
 
-            // کلاس نامعتبر/ناشناخته → مثل سبک (آستانهٔ ملایم‌تر) رفتار می‌شود
-            Assert.Equal(110, service.GetMaxAllowedSpeedForClass(0));
+            // Only classes 1..3 use the light threshold; unknown classes use heavy.
+            Assert.Equal(100, service.GetMaxAllowedSpeedForClass(0));
         }
 
         // ─── 3) Crime code selection ─────────────────────────────────────────────

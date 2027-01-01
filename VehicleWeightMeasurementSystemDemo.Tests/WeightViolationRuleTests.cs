@@ -15,7 +15,26 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         private const long WeightCrimeCode = 2020;
 
         private static VehicleComplianceService CreateService() =>
-            new(new VehicleClassificationSettings());
+            new(new VehicleClassificationSettings
+            {
+                MaxAllowedWeightByClass = new()
+                {
+                    [1] = 2200,
+                    [2] = 3500,
+                    [3] = 6000,
+                    [4] = 10000,
+                    [5] = 15000,
+                    [6] = 23000,
+                    [7] = 18000,
+                    [8] = 23000,
+                    [9] = 24000,
+                    [10] = 27000,
+                    [11] = 30000,
+                    [12] = 32000,
+                    [13] = 38000,
+                    [14] = 40000
+                }
+            });
 
         private static VehicleComplianceService CreateServiceWithClassWeights(
             params (int VehicleClass, double StandardWeightKg)[] weights)
@@ -37,7 +56,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             // Class 5 standard = 15,000; 110% = 16,500. The old 20,000 kg floor
             // is gone, so 20,000 kg now violates the 110% rule.
             var result = CreateService().Assess(
-                VehicleComplianceService.BusTwoAxleClass,
+                5,
                 speedKmh: 80,
                 totalWeightKg: 20000);
 
@@ -47,8 +66,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Theory]
-        [InlineData(VehicleComplianceService.BusTwoAxleClass, 16000, 18000)]
-        [InlineData(VehicleComplianceService.BusThreeAxleClass, 17000, 19000)]
+        [InlineData(5, 16000, 18000)]
+        [InlineData(6, 17000, 19000)]
         public void BusBelowTwentyThousandKgButAbove110Percent_AssignsWeightViolation(
             int vehicleClass, double standardWeightKg, double weightKg)
         {
@@ -62,8 +81,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Theory]
-        [InlineData(VehicleComplianceService.BusTwoAxleClass, 16000, 17600)]
-        [InlineData(VehicleComplianceService.BusThreeAxleClass, 17000, 18700)]
+        [InlineData(5, 16000, 17600)]
+        [InlineData(6, 17000, 18700)]
         public void BusAtExactly110Percent_HasNoWeightViolation(
             int vehicleClass, double standardWeightKg, double weightKg)
         {
@@ -75,8 +94,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Theory]
-        [InlineData(VehicleComplianceService.BusTwoAxleClass, 16000, 17599)]
-        [InlineData(VehicleComplianceService.BusThreeAxleClass, 17000, 18699)]
+        [InlineData(5, 16000, 17599)]
+        [InlineData(6, 17000, 18699)]
         public void BusBelow110Percent_HasNoWeightViolation(
             int vehicleClass, double standardWeightKg, double weightKg)
         {
@@ -88,8 +107,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Theory]
-        [InlineData(VehicleComplianceService.BusTwoAxleClass, 16500)]  // 15,000 × 110%
-        [InlineData(VehicleComplianceService.BusThreeAxleClass, 25300)] // 23,000 × 110%
+        [InlineData(5, 16500)]  // 15,000 × 110%
+        [InlineData(6, 25300)] // 23,000 × 110%
         public void BusAtConfigured110Percent_HasNoWeightViolation(int vehicleClass, double weightKg)
         {
             // The threshold is strict: exactly 110% is not a violation.
@@ -100,8 +119,8 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         }
 
         [Theory]
-        [InlineData(VehicleComplianceService.BusTwoAxleClass, 16501)]  // 15,000 × 110% = 16,500
-        [InlineData(VehicleComplianceService.BusThreeAxleClass, 25301)] // 23,000 × 110% = 25,300
+        [InlineData(5, 16501)]  // 15,000 × 110% = 16,500
+        [InlineData(6, 25301)] // 23,000 × 110% = 25,300
         public void BusAboveConfigured110Percent_AssignsWeightViolation(int vehicleClass, double weightKg)
         {
             var result = CreateService().Assess(vehicleClass, speedKmh: 80, totalWeightKg: weightKg);
@@ -115,7 +134,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         {
             // Class 6 standard = 23,000; 110% = 25,300.
             var result = CreateService().Assess(
-                VehicleComplianceService.BusThreeAxleClass,
+                6,
                 speedKmh: 80,
                 totalWeightKg: 25000);
 
@@ -129,7 +148,7 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
             // Bus classes use the heavy speed limit (100 km/h); weight 15,000
             // equals the class 5 standard and must not add code 2020.
             var result = CreateService().Assess(
-                VehicleComplianceService.BusTwoAxleClass,
+                5,
                 speedKmh: 120,
                 totalWeightKg: 15000);
 
@@ -224,22 +243,24 @@ namespace VehicleWeightMeasurementSystemDemo.Tests
         [Theory]
         [InlineData(0)]
         [InlineData(15)]
-        public void OtherVehicleCategoriesOverStandardWeight_AssignWeightViolation(int vehicleClass)
+        public void UnknownVehicleClass_HasNoGuessedViolationsEvenAboveThreshold(int vehicleClass)
         {
-            // Unknown classes fall back to WeightViolationThresholdKg = 44,000.
+            // Unknown/unclassified classes must not receive guessed violations.
             var result = CreateService().Assess(vehicleClass, speedKmh: 80, totalWeightKg: 44000.1);
 
-            Assert.True(result.WeightViolation);
-            Assert.Equal(new[] { WeightCrimeCode }, result.CrimeCodes);
+            Assert.Equal(0, result.VehicleClass);
+            Assert.False(result.WeightViolation);
+            Assert.Empty(result.CrimeCodes);
         }
 
         [Theory]
         [InlineData(0)]
         [InlineData(15)]
-        public void OtherVehicleCategoriesAtStandardWeight_HasNoWeightViolation(int vehicleClass)
+        public void UnknownVehicleClass_HasNoGuessedViolationsAtThreshold(int vehicleClass)
         {
             var result = CreateService().Assess(vehicleClass, speedKmh: 80, totalWeightKg: 44000);
 
+            Assert.Equal(0, result.VehicleClass);
             Assert.False(result.WeightViolation);
             Assert.Empty(result.CrimeCodes);
         }

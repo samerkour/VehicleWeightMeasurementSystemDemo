@@ -745,10 +745,12 @@ namespace VehicleWeightMeasurementSystemDemo
             try
             {
                 bool plateRead = plate != null &&
-                                 !string.IsNullOrEmpty(plate.PlateNumber);
+                                 !string.IsNullOrEmpty(plate.PlateNumber) &&
+                                 plate.Confidence >= (_classificationSettings?.Settings.MinConfidence ?? 0.65f);
                                  //&& plate.Confidence >= (_classificationSettings?.MinConfidence ?? 0.65f);
 
                 vehicle.PlateConfidence = plate?.Confidence;
+                vehicle.DetectedDirection = plate?.Direction;
                 vehicle.PlateReadStatus = plateRead ? 1 : 0;
                 vehicle.PlateReadAt = plateRead ? DateTime.Now : (DateTime?)null;
 
@@ -761,15 +763,15 @@ namespace VehicleWeightMeasurementSystemDemo
                     vehicle, _classificationSettings, _complianceService, _alpha, plateRead);
 
                 // 🔥 WrongDirection: جهت گزارش‌شده دوربین با جهت مورد انتظار ناسازگار است
-                var expected = _classificationSettings?.ExpectedDirection ?? 1;
+                var expected = _classificationSettings?.Settings.ExpectedDirection ?? 1;
                 vehicle.WrongDirection = (plate?.Direction ?? 0) != 0 &&
                                          (plate?.Direction != expected);
 
                 // 🔥 SpeedType: نوع سرعت (Instant=1, Average=2, InstantAndAverage=3, None=0)
                 var speed = vehicle.Speed ?? 0;
                 vehicle.SpeedType = speed > 0
-                    ? VehicleClassificationSettings.SpeedTypeInstant
-                    : VehicleClassificationSettings.SpeedTypeNone;
+                    ? _classificationSettings.Speed.SpeedTypeInstant
+                    : _classificationSettings.Speed.SpeedTypeNone;
 
                 // 🔥 موقعیت جغرافیایی ایستگاه (فقط یک‌بار برداشت)
                 if ((vehicle.Latitude == null || vehicle.Longitude == null) && _geoLocation != null)
@@ -1625,31 +1627,13 @@ namespace VehicleWeightMeasurementSystemDemo
                 return;
 
             var updated = form.Settings;
-
-            var weights = new System.Text.Json.Nodes.JsonObject();
-            foreach (var kvp in updated.MaxAllowedWeightByClass)
-                weights[kvp.Key.ToString()] = kvp.Value;
-
-            // 🔥 تنها کلیدهای قابل‌ویرایش را بازنویسی می‌کنیم؛ بقیهٔ کلیدهای
-            // VehicleClassification (کدهای تخلف، آستانه‌های سرعت/وزن، ...) حفظ می‌شوند.
-            var section = new System.Text.Json.Nodes.JsonObject
+            var section = System.Text.Json.JsonSerializer.SerializeToNode(updated) as System.Text.Json.Nodes.JsonObject;
+            if (section == null)
             {
-                ["SedanMaxWeight"] = updated.SedanMaxWeight,
-                ["PickupMaxWeight"] = updated.PickupMaxWeight,
-                ["LightTruckMaxWeight"] = updated.LightTruckMaxWeight,
-                ["Truck3MaxWeight"] = updated.Truck3MaxWeight,
-                ["Truck4MaxWeight"] = updated.Truck4MaxWeight,
-                ["ExpectedDirection"] = updated.ExpectedDirection,
-                ["MinConfidence"] = updated.MinConfidence,
-                ["MaxAllowedWeightByClass"] = weights
-            };
-
-            // کلیدهای پیکربندی که فرم آن‌ها را ویرایش نکرده (تخلف/آستانه‌ها) را
-            // از مقدار فعلی appsettings کپی می‌کنیم تا هنگام Save از بین نروند.
-            PreserveUneditedKeys(current, section,
-                "SedanMaxWeight", "PickupMaxWeight", "LightTruckMaxWeight",
-                "Truck3MaxWeight", "Truck4MaxWeight", "ExpectedDirection",
-                "MinConfidence", "MaxAllowedWeightByClass");
+                MessageBox.Show("Failed to serialize vehicle classification settings.",
+                    "Settings", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
 
             if (!SaveConfigSection("VehicleClassification", section))
             {
